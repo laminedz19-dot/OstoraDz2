@@ -1,0 +1,81 @@
+<resources>
+    <string name="app_name">OstoraDz</string>
+    <string name="app_tagline">منصة أستاذ الرياضيات في التعليم المتوسط بالجزائر</string>
+    <string name="auth_title">تسجيل دخول أساتذة الرياضيات</string>
+    <string name="auth_subtitle">سجّل الدخول ببريدك الإلكتروني على Google للوصول إلى صانع المذكرات، الفروض والاختبارات، التدرجات السنوية والدفتر البيداغوجي</string>
+    <string name="auth_sign_in_google">تسجيل الدخول ببريد Google</string>
+    <string name="auth_signing_in">جاري تسجيل الدخول…</string>
+    <string name="auth_sync_note">تُحفظ مذكراتك، فروضك وتدرجاتك سحابياً بأمان لتصل إليها من أي جهاز</string>
+    <string name="auth_forgot_password">نسيت كلمة المرور؟</string>
+    <string name="auth_reset_title">استعادة كلمة المرور</string>
+    <string name="auth_reset_subtitle">أدخل بريدك الإلكتروني وسنرسل لك رابطاً لإعادة تعيين كلمة المرور</string>
+    <string name="auth_reset_email_label">البريد الإلكتروني</string>
+    <string name="auth_reset_email_placeholder">teacher@example.com</string>
+    <string name="auth_reset_send">إرسال رابط إعادة التعيين</string>
+    <string name="auth_reset_sending">جاري الإرسال…</string>
+    <string name="auth_reset_back">العودة إلى تسجيل الدخول</string>
+    <string name="auth_reset_invalid_email">يرجى إدخال عنوان بريد إلكتروني صحيح.</string>
+    <string name="auth_reset_success">إذا كان البريد الإلكتروني مسجلاً لدينا، فقد تم إرسال رابط إعادة تعيين كلمة المرور إليه. يرجى التحقق من بريدك الوارد.</string>
+    <string name="auth_reset_too_many_requests">تم تجاوز عدد المحاولات المسموح به. يرجى الانتظار قليلاً ثم المحاولة مجدداً.</string>
+    <string name="auth_reset_network_error">تعذر الاتصال بالشبكة. يرجى التحقق من الإنترنت والمحاولة مجدداً.</string>
+    <string name="auth_reset_generic_error">تعذر إرسال رابط إعادة التعيين حالياً. يرجى المحاولة لاحقاً.</string>
+
+    <string name="auth_tab_gmail">جيمايل</string>
+    <string name="auth_tab_email">حساب إلكتروني</string>
+    <string name="auth_tab_phone">الهاتف</string>
+    <string name="auth_gmail_cta">تسجيل الدخول بجيمايل (Google)</string>
+
+    <string name="auth_email_helper">أدخل بريدك الإلكتروني لتسجيل الدخول أو إنشاء حساب عبر رابط تحقق آمن</string>
+    <string name="auth_email_send_link">إرسال رابط التسجيل للحساب الإلكتروني</string>
+    <string name="auth_email_link_sent">تم إرسال رابط الدخول إلى بريدك الإلكتروني. انسخ الرابط من البريد والصقه أدناه لإكمال التسجيل.</string>
+    <string name="auth_email_link_label">رابط التحقق المستلم في البريد</string>
+    <string name="auth_email_link_placeholder">https://...</string>
+    <string name="auth_email_complete">تأكيد الدخول بالرابط</string>
+    <string name="auth_email_have_link">لدي رابط التحقق بالفعل</string>
+    <string name="auth_email_invalid_link">الرابط المُدخل غير صالح أو منتهي الصلاحية.</string>
+    <string name="auth_email_provider_disabled">التسجيل برابط الحساب الإلكتروني غير مفعّل بعد في لوحة تحكم Firebase. يمكنك تفعيله من Firebase Console أو التسجيل فوراً بجيمايل.</string>
+
+    <string name="auth_phone_helper">أدخل رقم هاتفك (مثال: 0550123456 أو +213550123456) لاستلام رمز التحقق SMS</string>
+    <string name="auth_phone_label">رقم الهاتف</string>
+    <string name="auth_phone_placeholder">0550 12 34 56</string>
+    <string name="auth_phone_send_code">إرسال رمز التحقق (SMS)</string>
+    <string name="auth_phone_code_sent">تم إرسال رمز مكوّن من 6 أرقام إلى هاتفك.</string>
+    <string name="auth_phone_otp_label">رمز التحقق (6 أرقام)</string>
+    <string name="auth_phone_otp_placeholder">123456</string>
+    <string name="auth_phone_verify_code">تأكيد الرمز والتسجيل</string>
+    <string name="auth_phone_change_number">تغيير رقم الهاتف</string>
+    <string name="auth_phone_invalid">يرجى إدخال رقم هاتف جزائري صحيح (05/06/07) أو دولي يبدأ بـ +.</string>
+    <string name="auth_phone_invalid_otp">يرجى إدخال رمز التحقق المكوّن من 6 أرقام.</string>
+    <string name="auth_phone_provider_disabled">التسجيل برقم الهاتف غير مفعّل بعد في لوحة تحكم Firebase. يمكنك تفعيله من Firebase Console أو التسجيل فوراً بجيمايل.</string>
+
+    <string name="nav_home">الرئيسية</string>
+    <string name="nav_notes">المذكرات</string>
+    <string name="nav_exams">الفروض</string>
+    <string name="nav_pedagogy">الدفاتر</string>
+    <string name="nav_profile">حسابي</string>
+
+    <string name="action_save">حفظ</string>
+    <string name="action_cancel">إلغاء</string>
+    <string name="action_delete">حذف</string>
+    <string name="action_edit">تعديل</string>
+    <string name="action_export_pdf">تصدير PDF</string>
+    <string name="action_preview">معاينة</string>
+    <string name="action_sign_out">تسجيل الخروج</string>
+    <string name="action_retry">إعادة المحاولة</string>
+
+    <string name="profile_title">بيانات الأستاذ والمؤسسة</string>
+    <string name="profile_subtitle">تظهر تلقائياً في ترويسة المذكرات والفروض المصدّرة بصيغة PDF</string>
+    <string name="profile_full_name">اسم الأستاذ(ة)</string>
+    <string name="profile_wilaya">مديرية التربية / الولاية</string>
+    <string name="profile_school">اسم المتوسطة</string>
+    <string name="profile_year">السنة الدراسية</string>
+
+    <string name="cd_app_logo">شعار تطبيق OstoraDz</string>
+    <string name="cd_hero_banner">صورة ترويسة منصة أستاذ الرياضيات</string>
+    <string name="cd_welcome_art">رسم توضيحي لمكتب أستاذ الرياضيات</string>
+    <string name="cd_back">رجوع</string>
+    <string name="cd_profile">ملف الأستاذ</string>
+    <string name="cd_add_note">إنشاء مذكرة جديدة</string>
+    <string name="cd_add_exam">إنشاء فرض أو اختبار جديد</string>
+    <string name="cd_add_log">إضافة حصة في دفتر النصوص</string>
+</resources>

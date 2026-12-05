@@ -1,0 +1,397 @@
+{
+  "entities": {
+    "TeacherProfile": {
+      "title": "TeacherProfile",
+      "description": "Algerian middle school mathematics teacher profile, school header metadata, subscription state, annual curriculum progress, and tenure prep checklist.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID matching the parent document ID."
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Teacher display name printed on generated lesson notes and exams."
+        },
+        "wilaya": {
+          "type": "string",
+          "description": "Algerian Wilaya / Directorate of Education."
+        },
+        "schoolName": {
+          "type": "string",
+          "description": "Middle school (CEM / متوسطة) name."
+        },
+        "academicYear": {
+          "type": "string",
+          "description": "Academic school year, e.g., 2026 / 2027."
+        },
+        "taughtLevels": {
+          "type": "array",
+          "description": "Middle school levels taught by the teacher (1AM, 2AM, 3AM, 4AM)."
+        },
+        "completedResources": {
+          "type": "array",
+          "description": "List of completed annual progression resource IDs."
+        },
+        "tenureChecklist": {
+          "type": "array",
+          "description": "List of completed tenure/confirmation preparation checklist item IDs."
+        },
+        "subscriptionStatus": {
+          "type": "string",
+          "enum": ["FREE", "TRIAL", "PENDING", "ACTIVE"],
+          "description": "Subscription status: new users start on 7-day TRIAL; ACTIVE requires verified admin approval or atomic valid activation code redemption."
+        },
+        "subscriptionPlan": {
+          "type": "string",
+          "enum": ["NONE", "TERM", "ANNUAL", "TENURE_PRO"],
+          "description": "Active or requested Pro subscription tier."
+        },
+        "activatedCode": {
+          "type": "string",
+          "description": "Optional redeemed activation voucher code used for instant Pro activation."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "fullName",
+        "wilaya",
+        "schoolName",
+        "academicYear",
+        "taughtLevels",
+        "completedResources",
+        "tenureChecklist",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SubscriptionRequest": {
+      "title": "SubscriptionRequest",
+      "description": "Teacher registration payment verification request submitted via BaridiMob or CCP transfer.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated teacher Firebase UID."
+        },
+        "teacherName": {
+          "type": "string",
+          "description": "Teacher display name."
+        },
+        "teacherEmail": {
+          "type": "string",
+          "description": "Teacher Google account email."
+        },
+        "planId": {
+          "type": "string",
+          "enum": ["TERM", "ANNUAL", "TENURE_PRO"],
+          "description": "Selected OstoraDz Pro plan."
+        },
+        "amountDzd": {
+          "type": "integer",
+          "description": "Plan price in Algerian Dinars (1200, 2500, or 3200)."
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["BARIDIMOB", "CCP"],
+          "description": "Algerian transfer method used."
+        },
+        "receiptRef": {
+          "type": "string",
+          "description": "BaridiMob or CCP transaction reference number."
+        },
+        "payerName": {
+          "type": "string",
+          "description": "Name of the account holder who sent the transfer."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional note from the teacher."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "APPROVED", "REJECTED"],
+          "description": "Verification status; only PENDING on user create, updated to APPROVED/REJECTED exclusively by admin."
+        },
+        "adminNote": {
+          "type": "string",
+          "description": "Optional review note set by admin."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "teacherName",
+        "teacherEmail",
+        "planId",
+        "amountDzd",
+        "paymentMethod",
+        "receiptRef",
+        "payerName",
+        "note",
+        "status",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaymentConfig": {
+      "title": "PaymentConfig",
+      "description": "Admin-managed BaridiMob RIP and CCP account details displayed on the subscription payment screen.",
+      "type": "object",
+      "properties": {
+        "accountHolder": {
+          "type": "string",
+          "description": "Beneficiary full name."
+        },
+        "ccpAccount": {
+          "type": "string",
+          "description": "CCP account number and key."
+        },
+        "baridiMobRip": {
+          "type": "string",
+          "description": "20-digit BaridiMob RIP identifier."
+        },
+        "supportContact": {
+          "type": "string",
+          "description": "Support email or contact handle."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "accountHolder",
+        "ccpAccount",
+        "baridiMobRip",
+        "supportContact",
+        "updatedAt"
+      ]
+    },
+    "LessonNote": {
+      "title": "LessonNote",
+      "description": "Pedagogical mathematics lesson note (مذكرة بيداغوجية) aligned with the Algerian middle school curriculum.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "level": { "type": "string", "enum": ["1AM", "2AM", "3AM", "4AM"] },
+        "term": { "type": "string", "enum": ["T1", "T2", "T3"] },
+        "domain": { "type": "string" },
+        "sequenceTitle": { "type": "string" },
+        "resourceTitle": { "type": "string" },
+        "templateStyle": { "type": "string", "enum": ["STANDARD", "DETAILED", "REMEDIATION"] },
+        "durationMinutes": { "type": "integer" },
+        "targetCompetency": { "type": "string" },
+        "warmUpStage": { "type": "string" },
+        "discoveryStage": { "type": "string" },
+        "summaryStage": { "type": "string" },
+        "applicationStage": { "type": "string" },
+        "pedagogicalNotes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "level", "term", "domain", "sequenceTitle", "resourceTitle",
+        "templateStyle", "durationMinutes", "targetCompetency", "warmUpStage",
+        "discoveryStage", "summaryStage", "applicationStage", "pedagogicalNotes",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "AssessmentDoc": {
+      "title": "AssessmentDoc",
+      "description": "Middle school math homework, test, exam, or support exercise series with point scale and model solutions.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "docType": { "type": "string", "enum": ["HOMEWORK", "TEST", "EXAM", "SUPPORT_SERIES"] },
+        "level": { "type": "string", "enum": ["1AM", "2AM", "3AM", "4AM"] },
+        "term": { "type": "string", "enum": ["T1", "T2", "T3"] },
+        "durationLabel": { "type": "string" },
+        "totalPoints": { "type": "integer" },
+        "exercises": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "title", "docType", "level", "term",
+        "durationLabel", "totalPoints", "exercises", "createdAt", "updatedAt"
+      ]
+    },
+    "PedagogicalLog": {
+      "title": "PedagogicalLog",
+      "description": "Daily pedagogical notebook / Cahier de textes entry (دفتر النصوص والكراس اليومي).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "classGroup": { "type": "string" },
+        "level": { "type": "string", "enum": ["1AM", "2AM", "3AM", "4AM"] },
+        "sessionDate": { "type": "string" },
+        "activityType": { "type": "string", "enum": ["LESSON", "GUIDED_WORK", "TEST", "REMEDIATION", "DIAGNOSTIC"] },
+        "lessonTitle": { "type": "string" },
+        "homeworkNote": { "type": "string" },
+        "observation": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "classGroup", "level", "sessionDate", "activityType",
+        "lessonTitle", "homeworkNote", "observation", "createdAt", "updatedAt"
+      ]
+    },
+    "StudentGrade": {
+      "title": "StudentGrade",
+      "description": "Student term evaluation record (دفتر التنقيط) storing continuous assessment, test, and exam scores.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "classGroup": { "type": "string" },
+        "level": { "type": "string", "enum": ["1AM", "2AM", "3AM", "4AM"] },
+        "term": { "type": "string", "enum": ["T1", "T2", "T3"] },
+        "studentName": { "type": "string" },
+        "continuousEval": { "type": "number" },
+        "testScore": { "type": "number" },
+        "examScore": { "type": "number" },
+        "observation": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "classGroup", "level", "term", "studentName",
+        "continuousEval", "testScore", "examScore", "observation",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "TimetableSlot": {
+      "title": "TimetableSlot",
+      "description": "Weekly school timetable slot (جدول التوقيت الأسبوعي) linked to a class group and optional lesson note.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dayOfWeek": { "type": "integer" },
+        "startTime": { "type": "string" },
+        "endTime": { "type": "string" },
+        "classGroup": { "type": "string" },
+        "level": { "type": "string", "enum": ["1AM", "2AM", "3AM", "4AM"] },
+        "room": { "type": "string" },
+        "linkedNoteId": { "type": "string" },
+        "linkedNoteTitle": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "dayOfWeek", "startTime", "endTime", "classGroup", "level",
+        "room", "linkedNoteId", "linkedNoteTitle", "createdAt", "updatedAt"
+      ]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Student attendance, tardiness, participation, and behavior record used to compute continuous evaluation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "classGroup": { "type": "string" },
+        "level": { "type": "string", "enum": ["1AM", "2AM", "3AM", "4AM"] },
+        "term": { "type": "string", "enum": ["T1", "T2", "T3"] },
+        "studentName": { "type": "string" },
+        "absencesCount": { "type": "integer" },
+        "latesCount": { "type": "integer" },
+        "participationPoints": { "type": "integer" },
+        "behaviorScore": { "type": "integer" },
+        "lastSessionDate": { "type": "string" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "classGroup", "level", "term", "studentName",
+        "absencesCount", "latesCount", "participationPoints", "behaviorScore",
+        "lastSessionDate", "note", "createdAt", "updatedAt"
+      ]
+    },
+    "ActivationCode": {
+      "title": "ActivationCode",
+      "description": "Admin-generated single-use subscription activation voucher code redeemed atomically by a teacher.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "planId": { "type": "string", "enum": ["TERM", "ANNUAL", "TENURE_PRO"] },
+        "redeemed": { "type": "boolean" },
+        "redeemedByUid": { "type": "string" },
+        "redeemedByName": { "type": "string" },
+        "redeemedByEmail": { "type": "string" },
+        "note": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "code", "planId", "redeemed", "redeemedByUid", "redeemedByName",
+        "redeemedByEmail", "note", "createdBy", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/TeacherProfile" },
+      "description": "Teacher profile, school metadata, subscription status, annual progression completion keys, and tenure prep checklist."
+    },
+    "/users/{userId}/lesson_notes/{noteId}": {
+      "schema": { "$ref": "#/entities/LessonNote" },
+      "description": "User-owned mathematics pedagogical lesson notes."
+    },
+    "/users/{userId}/assessments/{assessmentId}": {
+      "schema": { "$ref": "#/entities/AssessmentDoc" },
+      "description": "User-owned homework, tests, exams, and support exercise series."
+    },
+    "/users/{userId}/pedagogical_logs/{logId}": {
+      "schema": { "$ref": "#/entities/PedagogicalLog" },
+      "description": "User-owned daily notebook and cahier de textes entries."
+    },
+    "/users/{userId}/student_grades/{gradeId}": {
+      "schema": { "$ref": "#/entities/StudentGrade" },
+      "description": "User-owned student gradebook entries for class analytics and council reports."
+    },
+    "/users/{userId}/timetable_slots/{slotId}": {
+      "schema": { "$ref": "#/entities/TimetableSlot" },
+      "description": "User-owned weekly teaching timetable slots linked to lesson notes and daily logs."
+    },
+    "/users/{userId}/attendance_records/{recordId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "User-owned student attendance, participation, and behavior tracking records synced with gradebook continuous evaluation."
+    },
+    "/subscription_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/SubscriptionRequest" },
+      "description": "Teacher registration payment verification requests via BaridiMob or CCP."
+    },
+    "/activation_codes/{codeId}": {
+      "schema": { "$ref": "#/entities/ActivationCode" },
+      "description": "Admin-generated single-use Pro activation codes redeemed atomically by teachers."
+    },
+    "/app_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PaymentConfig" },
+      "description": "Admin-managed payment coordinates (document ID: payment_config)."
+    }
+  }
+}

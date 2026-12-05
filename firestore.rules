@@ -1,0 +1,630 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email == 'laminedz.19@gmail.com' && request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidLevel(level) {
+      return level in ['1AM', '2AM', '3AM', '4AM'];
+    }
+
+    function isValidTerm(term) {
+      return term in ['T1', 'T2', 'T3'];
+    }
+
+    function isValidTemplateStyle(style) {
+      return style in ['STANDARD', 'DETAILED', 'REMEDIATION'];
+    }
+
+    function isValidDocType(docType) {
+      return docType in ['HOMEWORK', 'TEST', 'EXAM', 'SUPPORT_SERIES'];
+    }
+
+    function isValidActivityType(activityType) {
+      return activityType in ['LESSON', 'GUIDED_WORK', 'TEST', 'REMEDIATION', 'DIAGNOSTIC'];
+    }
+
+    function isValidSubscriptionStatus(status) {
+      return status in ['FREE', 'TRIAL', 'PENDING', 'ACTIVE'];
+    }
+
+    function isValidSubscriptionPlan(plan) {
+      return plan in ['NONE', 'TERM', 'ANNUAL', 'TENURE_PRO'];
+    }
+
+    function isValidPaidPlan(plan) {
+      return plan in ['TERM', 'ANNUAL', 'TENURE_PRO'];
+    }
+
+    function isValidPaymentMethod(method) {
+      return method in ['BARIDIMOB', 'CCP'];
+    }
+
+    function isValidRequestStatus(status) {
+      return status in ['PENDING', 'APPROVED', 'REJECTED'];
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // 1. TeacherProfile validation helper
+    function isValidTeacherProfile(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
+             data.wilaya is string && data.wilaya.size() <= 80 &&
+             data.schoolName is string && data.schoolName.size() <= 120 &&
+             data.academicYear is string && data.academicYear.size() <= 30 &&
+             data.taughtLevels is list && data.taughtLevels.size() <= 4 &&
+             (data.taughtLevels.size() == 0 || data.taughtLevels[0] is string) &&
+             data.completedResources is list && data.completedResources.size() <= 200 &&
+             (data.completedResources.size() == 0 || data.completedResources[0] is string) &&
+             data.tenureChecklist is list && data.tenureChecklist.size() <= 30 &&
+             (data.tenureChecklist.size() == 0 || data.tenureChecklist[0] is string) &&
+             (!('subscriptionStatus' in data) || (data.subscriptionStatus is string && isValidSubscriptionStatus(data.subscriptionStatus))) &&
+             (!('subscriptionPlan' in data) || (data.subscriptionPlan is string && isValidSubscriptionPlan(data.subscriptionPlan))) &&
+             (!('activatedCode' in data) || (data.activatedCode is string && data.activatedCode.size() <= 40)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // 2. LessonNote validation helper
+    function isValidLessonNote(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.level is string && isValidLevel(data.level) &&
+             data.term is string && isValidTerm(data.term) &&
+             data.domain is string && data.domain.size() >= 1 && data.domain.size() <= 80 &&
+             data.sequenceTitle is string && data.sequenceTitle.size() >= 1 && data.sequenceTitle.size() <= 150 &&
+             data.resourceTitle is string && data.resourceTitle.size() >= 1 && data.resourceTitle.size() <= 180 &&
+             data.templateStyle is string && isValidTemplateStyle(data.templateStyle) &&
+             data.durationMinutes is int && data.durationMinutes >= 15 && data.durationMinutes <= 240 &&
+             data.targetCompetency is string && data.targetCompetency.size() <= 500 &&
+             data.warmUpStage is string && data.warmUpStage.size() <= 2000 &&
+             data.discoveryStage is string && data.discoveryStage.size() <= 4000 &&
+             data.summaryStage is string && data.summaryStage.size() <= 4000 &&
+             data.applicationStage is string && data.applicationStage.size() <= 4000 &&
+             data.pedagogicalNotes is string && data.pedagogicalNotes.size() <= 1500 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // 3. AssessmentDoc validation helper
+    function isValidAssessmentDoc(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.docType is string && isValidDocType(data.docType) &&
+             data.level is string && isValidLevel(data.level) &&
+             data.term is string && isValidTerm(data.term) &&
+             data.durationLabel is string && data.durationLabel.size() >= 1 && data.durationLabel.size() <= 40 &&
+             data.totalPoints is int && data.totalPoints >= 1 && data.totalPoints <= 40 &&
+             data.exercises is list && data.exercises.size() >= 1 && data.exercises.size() <= 12 &&
+             data.exercises[0] is map &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // 4. PedagogicalLog validation helper
+    function isValidPedagogicalLog(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.classGroup is string && data.classGroup.size() >= 1 && data.classGroup.size() <= 40 &&
+             data.level is string && isValidLevel(data.level) &&
+             data.sessionDate is string && data.sessionDate.size() >= 1 && data.sessionDate.size() <= 30 &&
+             data.activityType is string && isValidActivityType(data.activityType) &&
+             data.lessonTitle is string && data.lessonTitle.size() >= 1 && data.lessonTitle.size() <= 200 &&
+             data.homeworkNote is string && data.homeworkNote.size() <= 500 &&
+             data.observation is string && data.observation.size() <= 1000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // 5. SubscriptionRequest validation helper
+    function isValidSubscriptionRequest(data) {
+      return data.userId is string && isValidId(data.userId) &&
+             data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 100 &&
+             data.teacherEmail is string && data.teacherEmail.size() <= 160 &&
+             data.planId is string && isValidPaidPlan(data.planId) &&
+             data.amountDzd is int && data.amountDzd in [1200, 2500, 3200] &&
+             data.paymentMethod is string && isValidPaymentMethod(data.paymentMethod) &&
+             data.receiptRef is string && data.receiptRef.size() >= 4 && data.receiptRef.size() <= 60 &&
+             data.payerName is string && data.payerName.size() >= 2 && data.payerName.size() <= 100 &&
+             data.note is string && data.note.size() <= 400 &&
+             data.status is string && isValidRequestStatus(data.status) &&
+             data.adminNote is string && data.adminNote.size() <= 300 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // 6. PaymentConfig validation helper
+    function isValidPaymentConfig(data) {
+      return data.accountHolder is string && data.accountHolder.size() >= 1 && data.accountHolder.size() <= 120 &&
+             data.ccpAccount is string && data.ccpAccount.size() <= 60 &&
+             data.baridiMobRip is string && data.baridiMobRip.size() <= 60 &&
+             data.supportContact is string && data.supportContact.size() <= 160 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // 7. StudentGrade validation helper (دفتر التنقيط)
+    function isValidScore(v) {
+      return v is number && v >= 0 && v <= 20;
+    }
+
+    function isValidStudentGrade(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.classGroup is string && data.classGroup.size() >= 1 && data.classGroup.size() <= 40 &&
+             data.level is string && isValidLevel(data.level) &&
+             data.term is string && isValidTerm(data.term) &&
+             data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100 &&
+             isValidScore(data.continuousEval) &&
+             isValidScore(data.testScore) &&
+             isValidScore(data.examScore) &&
+             data.observation is string && data.observation.size() <= 300 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // 8. TimetableSlot validation helper (جدول التوقيت الأسبوعي)
+    function isValidTimetableSlot(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.dayOfWeek is int && data.dayOfWeek >= 0 && data.dayOfWeek <= 4 &&
+             data.startTime is string && data.startTime.size() >= 1 && data.startTime.size() <= 15 &&
+             data.endTime is string && data.endTime.size() >= 1 && data.endTime.size() <= 15 &&
+             data.classGroup is string && data.classGroup.size() >= 1 && data.classGroup.size() <= 40 &&
+             data.level is string && isValidLevel(data.level) &&
+             data.room is string && data.room.size() <= 40 &&
+             data.linkedNoteId is string && data.linkedNoteId.size() <= 128 &&
+             data.linkedNoteTitle is string && data.linkedNoteTitle.size() <= 180 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // 9. AttendanceRecord validation helper (دفتر الغيابات والمشاركة)
+    function isValidAttendanceRecord(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.classGroup is string && data.classGroup.size() >= 1 && data.classGroup.size() <= 40 &&
+             data.level is string && isValidLevel(data.level) &&
+             data.term is string && isValidTerm(data.term) &&
+             data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100 &&
+             data.absencesCount is int && data.absencesCount >= 0 && data.absencesCount <= 60 &&
+             data.latesCount is int && data.latesCount >= 0 && data.latesCount <= 60 &&
+             data.participationPoints is int && data.participationPoints >= 0 && data.participationPoints <= 20 &&
+             data.behaviorScore is int && data.behaviorScore >= 0 && data.behaviorScore <= 20 &&
+             data.lastSessionDate is string && data.lastSessionDate.size() <= 30 &&
+             data.note is string && data.note.size() <= 300 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // 10. ActivationCode validation helper (رموز التفعيل الفوري)
+    function isValidActivationCode(data, codeId) {
+      return data.code is string &&
+             data.code == codeId &&
+             data.code.size() >= 6 && data.code.size() <= 32 &&
+             data.planId is string && isValidPaidPlan(data.planId) &&
+             data.redeemed is bool &&
+             data.redeemedByUid is string && data.redeemedByUid.size() <= 128 &&
+             data.redeemedByName is string && data.redeemedByName.size() <= 100 &&
+             data.redeemedByEmail is string && data.redeemedByEmail.size() <= 160 &&
+             data.note is string && data.note.size() <= 200 &&
+             data.createdBy is string && isValidId(data.createdBy) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // User profile & nested pedagogical collections
+    match /users/{userId} {
+      allow get: if (isOwner(userId) || isAdmin()) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'fullName', 'wilaya', 'schoolName', 'academicYear',
+                         'taughtLevels', 'completedResources', 'tenureChecklist',
+                         'subscriptionStatus', 'subscriptionPlan', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'fullName', 'wilaya', 'schoolName', 'academicYear',
+                         'taughtLevels', 'completedResources', 'tenureChecklist',
+                         'subscriptionStatus', 'subscriptionPlan', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().subscriptionStatus in ['FREE', 'TRIAL'] &&
+                       incoming().subscriptionPlan == 'NONE' &&
+                       isValidTeacherProfile(incoming(), userId);
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidTeacherProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Admin action: approve/revoke teacher subscription status
+                         (isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'subscriptionStatus', 'subscriptionPlan', 'updatedAt'
+                           ])) ||
+                         // Owner action 1: update teacher header info (cannot touch subscription fields)
+                         (isOwner(userId) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'fullName', 'wilaya', 'schoolName', 'academicYear', 'taughtLevels', 'updatedAt'
+                           ])) ||
+                         // Owner action 2: update annual curriculum progression
+                         (isOwner(userId) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'completedResources', 'updatedAt'
+                           ])) ||
+                         // Owner action 3: update tenure prep checklist
+                         (isOwner(userId) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'tenureChecklist', 'updatedAt'
+                           ])) ||
+                         // Owner action 4: mark status PENDING when submitting payment (NEVER ACTIVE)
+                         (isOwner(userId) &&
+                           incoming().subscriptionStatus == 'PENDING' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'subscriptionStatus', 'subscriptionPlan', 'updatedAt'
+                           ])) ||
+                         // Owner action 5: zero-trust instant activation ONLY via atomic redemption of an unredeemed admin code
+                         (isOwner(userId) &&
+                           incoming().subscriptionStatus == 'ACTIVE' &&
+                           'activatedCode' in incoming() &&
+                           incoming().activatedCode is string &&
+                           isValidId(incoming().activatedCode) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'subscriptionStatus', 'subscriptionPlan', 'activatedCode', 'updatedAt'
+                           ]) &&
+                           exists(/databases/$(database)/documents/activation_codes/$(incoming().activatedCode)) &&
+                           get(/databases/$(database)/documents/activation_codes/$(incoming().activatedCode)).data.redeemed == false &&
+                           getAfter(/databases/$(database)/documents/activation_codes/$(incoming().activatedCode)).data.redeemed == true &&
+                           getAfter(/databases/$(database)/documents/activation_codes/$(incoming().activatedCode)).data.redeemedByUid == request.auth.uid &&
+                           incoming().subscriptionPlan == get(/databases/$(database)/documents/activation_codes/$(incoming().activatedCode)).data.planId)
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Subcollection: Lesson Notes (مذكرات بيداغوجية)
+      match /lesson_notes/{noteId} {
+        allow get: if isOwner(userId) && isValidId(noteId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(noteId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'level', 'term', 'domain', 'sequenceTitle', 'resourceTitle',
+                           'templateStyle', 'durationMinutes', 'targetCompetency', 'warmUpStage',
+                           'discoveryStage', 'summaryStage', 'applicationStage', 'pedagogicalNotes',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'level', 'term', 'domain', 'sequenceTitle', 'resourceTitle',
+                           'templateStyle', 'durationMinutes', 'targetCompetency', 'warmUpStage',
+                           'discoveryStage', 'summaryStage', 'applicationStage', 'pedagogicalNotes',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidLessonNote(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(noteId) &&
+                         isValidLessonNote(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'level', 'term', 'domain', 'sequenceTitle', 'resourceTitle',
+                           'templateStyle', 'durationMinutes', 'targetCompetency', 'warmUpStage',
+                           'discoveryStage', 'summaryStage', 'applicationStage', 'pedagogicalNotes',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(noteId);
+      }
+
+      // Subcollection: Assessments (الفروض، الاختبارات، الواجبات، سلاسل التمارين)
+      match /assessments/{assessmentId} {
+        allow get: if isOwner(userId) && isValidId(assessmentId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(assessmentId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'docType', 'level', 'term',
+                           'durationLabel', 'totalPoints', 'exercises', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'docType', 'level', 'term',
+                           'durationLabel', 'totalPoints', 'exercises', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidAssessmentDoc(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(assessmentId) &&
+                         isValidAssessmentDoc(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'docType', 'level', 'term',
+                           'durationLabel', 'totalPoints', 'exercises', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(assessmentId);
+      }
+
+      // Subcollection: Pedagogical Daily Logs (دفتر النصوص / الكراس اليومي)
+      match /pedagogical_logs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'classGroup', 'level', 'sessionDate', 'activityType',
+                           'lessonTitle', 'homeworkNote', 'observation', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'classGroup', 'level', 'sessionDate', 'activityType',
+                           'lessonTitle', 'homeworkNote', 'observation', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidPedagogicalLog(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         isValidPedagogicalLog(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'classGroup', 'level', 'sessionDate', 'activityType',
+                           'lessonTitle', 'homeworkNote', 'observation', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+
+      // Subcollection: Student Grades (دفتر التنقيط وتحليل النتائج)
+      match /student_grades/{gradeId} {
+        allow get: if isOwner(userId) && isValidId(gradeId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(gradeId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'classGroup', 'level', 'term', 'studentName',
+                           'continuousEval', 'testScore', 'examScore', 'observation',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'classGroup', 'level', 'term', 'studentName',
+                           'continuousEval', 'testScore', 'examScore', 'observation',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidStudentGrade(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(gradeId) &&
+                         isValidStudentGrade(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'classGroup', 'level', 'term', 'studentName',
+                           'continuousEval', 'testScore', 'examScore', 'observation',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(gradeId);
+      }
+
+      // Subcollection: Weekly Timetable Slots (جدول التوقيت الأسبوعي)
+      match /timetable_slots/{slotId} {
+        allow get: if isOwner(userId) && isValidId(slotId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(slotId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'dayOfWeek', 'startTime', 'endTime', 'classGroup',
+                           'level', 'room', 'linkedNoteId', 'linkedNoteTitle',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'dayOfWeek', 'startTime', 'endTime', 'classGroup',
+                           'level', 'room', 'linkedNoteId', 'linkedNoteTitle',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidTimetableSlot(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(slotId) &&
+                         isValidTimetableSlot(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'dayOfWeek', 'startTime', 'endTime', 'classGroup',
+                           'level', 'room', 'linkedNoteId', 'linkedNoteTitle',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(slotId);
+      }
+
+      // Subcollection: Attendance & Classroom Participation (دفتر الغيابات والمشاركة)
+      match /attendance_records/{recordId} {
+        allow get: if isOwner(userId) && isValidId(recordId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(recordId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'classGroup', 'level', 'term', 'studentName',
+                           'absencesCount', 'latesCount', 'participationPoints', 'behaviorScore',
+                           'lastSessionDate', 'note', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'classGroup', 'level', 'term', 'studentName',
+                           'absencesCount', 'latesCount', 'participationPoints', 'behaviorScore',
+                           'lastSessionDate', 'note', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidAttendanceRecord(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(recordId) &&
+                         isValidAttendanceRecord(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'classGroup', 'level', 'term', 'studentName',
+                           'absencesCount', 'latesCount', 'participationPoints', 'behaviorScore',
+                           'lastSessionDate', 'note', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(recordId);
+      }
+    }
+
+    // Subscription payment requests (BaridiMob / CCP registration verification)
+    match /subscription_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (
+        isAdmin() || existing().userId == request.auth.uid
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && resource.data.userId == request.auth.uid
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().adminNote == '' &&
+                       incoming().keys().hasAll([
+                         'userId', 'teacherName', 'teacherEmail', 'planId', 'amountDzd',
+                         'paymentMethod', 'receiptRef', 'payerName', 'note',
+                         'status', 'adminNote', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'teacherName', 'teacherEmail', 'planId', 'amountDzd',
+                         'paymentMethod', 'receiptRef', 'payerName', 'note',
+                         'status', 'adminNote', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidSubscriptionRequest(incoming());
+
+      // Only verified Admin can review/approve/reject payment requests
+      allow update: if isAdmin() &&
+                       isValidId(requestId) &&
+                       isValidSubscriptionRequest(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'adminNote', 'updatedAt'
+                       ]);
+
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // App-wide payment coordinates configured exclusively by Admin
+    match /app_settings/{settingId} {
+      allow get: if isSignedIn() && settingId == 'payment_config';
+      allow list: if false;
+
+      allow create, update: if isAdmin() &&
+                               settingId == 'payment_config' &&
+                               incoming().keys().hasAll([
+                                 'accountHolder', 'ccpAccount', 'baridiMobRip', 'supportContact', 'updatedAt'
+                               ]) &&
+                               incoming().keys().hasOnly([
+                                 'accountHolder', 'ccpAccount', 'baridiMobRip', 'supportContact', 'updatedAt'
+                               ]) &&
+                               isValidPaymentConfig(incoming());
+
+      allow delete: if false;
+    }
+
+    // Admin-generated single-use Pro activation codes
+    match /activation_codes/{codeId} {
+      // Regular users can ONLY fetch a specific code they typed (never list/enumerate codes)
+      allow get: if isSignedIn() && isValidId(codeId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+                       isValidId(codeId) &&
+                       incoming().redeemed == false &&
+                       incoming().redeemedByUid == '' &&
+                       incoming().redeemedByName == '' &&
+                       incoming().redeemedByEmail == '' &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'code', 'planId', 'redeemed', 'redeemedByUid', 'redeemedByName',
+                         'redeemedByEmail', 'note', 'createdBy', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'code', 'planId', 'redeemed', 'redeemedByUid', 'redeemedByName',
+                         'redeemedByEmail', 'note', 'createdBy', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidActivationCode(incoming(), codeId);
+
+      allow update: if isSignedIn() &&
+                       isValidId(codeId) &&
+                       isValidActivationCode(incoming(), codeId) &&
+                       incoming().code == existing().code &&
+                       incoming().planId == existing().planId &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'note', 'updatedAt'
+                           ])) ||
+                         (existing().redeemed == false &&
+                           incoming().redeemed == true &&
+                           incoming().redeemedByUid == request.auth.uid &&
+                           incoming().note == existing().note &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'redeemed', 'redeemedByUid', 'redeemedByName', 'redeemedByEmail', 'updatedAt'
+                           ]))
+                       );
+
+      allow delete: if isAdmin() && isValidId(codeId);
+    }
+  }
+}

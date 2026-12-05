@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path
+        name="exported_pdfs"
+        path="pdfs/" />
+    <cache-path
+        name="exported_csv"
+        path="exports/" />
+    <cache-path
+        name="camera_scans"
+        path="scans/" />
+</paths>

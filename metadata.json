@@ -1,0 +1,6 @@
+{
+  "name": "OstoraDz",
+  "description": "منصة بيداغوجية لأساتذة الرياضيات في التعليم المتوسط بالجزائر: صانع المذكرات، الفروض والاختبارات، التدرجات السنوية، والدفتر البيداغوجي.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
