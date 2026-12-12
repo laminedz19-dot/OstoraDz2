@@ -24,10 +24,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Article
 import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PictureAsPdf
@@ -73,19 +80,23 @@ import com.example.data.AcademicTerm
 import com.example.data.GradeCsvHelper
 import com.example.data.MathLevel
 import com.example.data.PdfExportHelper
+import com.example.data.AttendanceRecord
 import com.example.data.StudentGrade
 import com.example.data.TeacherProfile
+import com.example.data.WordDocxExportHelper
 import com.example.ui.AiGenerationState
 import java.util.Locale
 
 @Composable
 fun GradebookTab(
     grades: List<StudentGrade>,
+    attendanceRecords: List<AttendanceRecord> = emptyList(),
     profile: TeacherProfile?,
     aiState: AiGenerationState = AiGenerationState.Idle,
     onSaveGrade: (StudentGrade, () -> Unit) -> Unit,
     onDeleteGrade: (String) -> Unit,
     onImportGradesBatch: (List<StudentGrade>, () -> Unit) -> Unit = { _, _ -> },
+    onAutoFillObservations: (List<StudentGrade>) -> Unit = {},
     onGenerateRemediation: (String, MathLevel, AcademicTerm, List<StudentGrade>, String) -> Unit = { _, _, _, _, _ -> },
     onMessage: (String) -> Unit
 ) {
@@ -93,6 +104,7 @@ fun GradebookTab(
     var selectedTerm by remember { mutableStateOf(AcademicTerm.T1.code) }
     var selectedClass by remember { mutableStateOf<String?>(null) }
     var editingGrade by remember { mutableStateOf<StudentGrade?>(null) }
+    var reportCardGrade by remember { mutableStateOf<StudentGrade?>(null) }
     var showCsvImportDialog by remember { mutableStateOf(false) }
     var showRemediationDialog by remember { mutableStateOf(false) }
 
@@ -217,22 +229,23 @@ fun GradebookTab(
                             if (filteredGrades.isNotEmpty()) {
                                 OutlinedButton(
                                     onClick = {
-                                        GradeCsvHelper.exportAndShareGradesCsv(
+                                        WordDocxExportHelper.exportAndShareClassCouncilReportDocx(
                                             context = context,
                                             classLabel = selectedClass ?: "جميع الأقسام",
                                             termLabel = AcademicTerm.fromCode(selectedTerm).arabicLabel,
-                                            grades = filteredGrades
-                                        ).onFailure { onMessage("تعذر تصدير ملف CSV: ${it.localizedMessage}") }
+                                            grades = filteredGrades,
+                                            profile = profile
+                                        ).onFailure { onMessage("تعذر تصدير تقرير مجلس القسم Word: ${it.localizedMessage}") }
                                     },
                                     shape = RoundedCornerShape(12.dp),
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("export_grades_csv_button")
+                                        .weight(1.15f)
+                                        .testTag("export_council_word_button")
                                 ) {
-                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Rounded.Article, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("تصدير Excel", style = MaterialTheme.typography.labelSmall)
+                                    Text("تقرير Word", style = MaterialTheme.typography.labelSmall)
                                 }
                                 FilledTonalButton(
                                     onClick = {
@@ -293,12 +306,135 @@ fun GradebookTab(
                         }
 
                         if (filteredGrades.isNotEmpty()) {
+                            val highest = filteredGrades.firstOrNull()
+                            val lowest = filteredGrades.lastOrNull()
+                            if (highest != null && lowest != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "أعلى معدل: ${String.format(Locale.US, "%.2f", highest.computeTermAverage())} (${highest.studentName})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = "أدنى: ${String.format(Locale.US, "%.2f", lowest.computeTermAverage())}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                            }
+
                             GradeDistributionChart(
                                 failCount = bracketFail,
                                 midCount = bracketMid,
                                 goodCount = bracketGood,
                                 topCount = bracketTop
                             )
+                        }
+                    }
+                }
+            }
+
+            // Raqmana (الأرضية الرقمية) Assistant Card
+            if (filteredGrades.isNotEmpty()) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoFixHigh,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "مساعد الأرضية الرقمية والملاحظات الفصلية",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                text = "توليد ملاحظات كشوف النقاط تلقائياً حسب المعدل الفصلي لكل تلميذ، أو نسخها وتصديرها جاهزة للصبّ في الأرضية الرقمية.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilledTonalButton(
+                                    onClick = { onAutoFillObservations(filteredGrades) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .weight(1.2f)
+                                        .testTag("raqmana_autofill_btn")
+                                ) {
+                                    Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("توليد الملاحظات", style = MaterialTheme.typography.labelSmall)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val text = GradeCsvHelper.buildRaqmanaCopyText(
+                                            classLabel = selectedClass ?: "جميع الأقسام",
+                                            termLabel = AcademicTerm.fromCode(selectedTerm).arabicLabel,
+                                            grades = filteredGrades
+                                        )
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        clipboard.setPrimaryClip(ClipData.newPlainText("Raqmana", text))
+                                        onMessage("تم نسخ كشف الملاحظات للصبّ السريع في الأرضية الرقمية")
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                    modifier = Modifier.weight(0.9f)
+                                ) {
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("نسخ", style = MaterialTheme.typography.labelSmall)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        GradeCsvHelper.exportAndShareRaqmanaCsv(
+                                            context = context,
+                                            classLabel = selectedClass ?: "جميع الأقسام",
+                                            termLabel = AcademicTerm.fromCode(selectedTerm).arabicLabel,
+                                            grades = filteredGrades
+                                        ).onFailure { onMessage("تعذر تصدير ملف الرقمنة: ${it.localizedMessage}") }
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .weight(1.1f)
+                                        .testTag("export_raqmana_csv_button")
+                                ) {
+                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("ملف الرقمنة", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
                         }
                     }
                 }
@@ -475,6 +611,20 @@ fun GradebookTab(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                TextButton(
+                                    onClick = { reportCardGrade = grade },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    modifier = Modifier.testTag("student_report_card_btn_${grade.id}")
+                                ) {
+                                    Icon(Icons.Rounded.Badge, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("بطاقة التلميذ / استدعاء الولي", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
                         }
                     }
                 }
@@ -507,6 +657,22 @@ fun GradebookTab(
             onSave = { updated ->
                 onSaveGrade(updated) { editingGrade = null }
             }
+        )
+    }
+
+    if (reportCardGrade != null) {
+        val target = reportCardGrade!!
+        val matchedAtt = attendanceRecords.firstOrNull {
+            it.classGroup.equals(target.classGroup, ignoreCase = true) &&
+                it.studentName.trim().equals(target.studentName.trim(), ignoreCase = true) &&
+                it.term == target.term
+        }
+        StudentReportCardDialog(
+            grade = target,
+            attendance = matchedAtt,
+            profile = profile,
+            onDismiss = { reportCardGrade = null },
+            onMessage = onMessage
         )
     }
 
@@ -964,9 +1130,20 @@ private fun StudentGradeEditorDialog(
                 OutlinedTextField(
                     value = observation,
                     onValueChange = { observation = it },
-                    label = { Text("ملاحظة بيداغوجية (اختياري)") },
+                    label = { Text("ملاحظة بيداغوجية (الأرضية الرقمية)") },
                     modifier = Modifier.fillMaxWidth()
                 )
+                FilledTonalButton(
+                    onClick = {
+                        observation = GradeCsvHelper.generateAutoObservation(liveAvg, cont)
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("اقتراح ملاحظة الرقمنة تلقائياً حسب المعدل", style = MaterialTheme.typography.labelMedium)
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),

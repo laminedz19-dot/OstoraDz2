@@ -25,11 +25,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Article
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PictureAsPdf
@@ -49,11 +51,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -71,17 +77,21 @@ import androidx.compose.ui.focus.onFocusChanged
 import com.example.ui.components.MathSymbolToolbar
 import com.example.data.AcademicTerm
 import com.example.data.AlgerianCurriculumCatalog
+import com.example.data.DiagnosticAndLaunchCatalog
 import com.example.data.GeometryFigureParser
 import com.example.data.LessonNote
 import com.example.data.MathLevel
 import com.example.data.NoteTemplateStyle
 import com.example.data.PdfExportHelper
+import com.example.data.RevisionAndTenureCatalog
 import com.example.data.StarterNoteTemplate
 import com.example.data.TeacherProfile
+import com.example.data.WordDocxExportHelper
 import com.example.data.toLessonNote
 import com.example.ui.components.GeometryFigureCanvas
 import com.example.ui.components.GeometrySketcherDialog
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LessonNotesScreen(
     notes: List<LessonNote>,
@@ -99,6 +109,7 @@ fun LessonNotesScreen(
     onMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
+    var notesSectionTab by remember { mutableIntStateOf(0) } // 0 = Notes & Templates, 1 = Launch Situations
     var selectedLevelFilter by remember { mutableStateOf<String?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var editingNote by remember { mutableStateOf<LessonNote?>(null) }
@@ -152,6 +163,15 @@ fun LessonNotesScreen(
                     onMessage("تصدير PDF الاحترافي متاح لمشتركي OstoraDz Pro")
                     onRequirePro()
                 }
+            },
+            onExportWord = {
+                if (isProActive) {
+                    WordDocxExportHelper.exportAndShareLessonNoteDocx(context, previewingNote!!, profile)
+                        .onFailure { onMessage("تعذر تصدير ملف Word: ${it.localizedMessage}") }
+                } else {
+                    onMessage("تصدير Word (.docx) الاحترافي متاح لمشتركي OstoraDz Pro")
+                    onRequirePro()
+                }
             }
         )
         return
@@ -164,6 +184,28 @@ fun LessonNotesScreen(
                 tpl.resourceTitle.contains(searchQuery, ignoreCase = true) ||
                 tpl.sequenceTitle.contains(searchQuery, ignoreCase = true) ||
                 tpl.domain.contains(searchQuery, ignoreCase = true)
+            matchesLevel && matchesSearch
+        }
+    }
+
+    val filteredLaunchSituations = remember(selectedLevelFilter, searchQuery) {
+        DiagnosticAndLaunchCatalog.launchSituations.filter { sit ->
+            val matchesLevel = selectedLevelFilter == null || sit.level.code == selectedLevelFilter
+            val matchesSearch = searchQuery.isBlank() ||
+                sit.title.contains(searchQuery, ignoreCase = true) ||
+                sit.sequenceTitle.contains(searchQuery, ignoreCase = true) ||
+                sit.problemStatement.contains(searchQuery, ignoreCase = true)
+            matchesLevel && matchesSearch
+        }
+    }
+
+    val filteredRevisionSheets = remember(selectedLevelFilter, searchQuery) {
+        RevisionAndTenureCatalog.revisionSheets.filter { sheet ->
+            val matchesLevel = selectedLevelFilter == null || sheet.level.code == selectedLevelFilter
+            val matchesSearch = searchQuery.isBlank() ||
+                sheet.title.contains(searchQuery, ignoreCase = true) ||
+                sheet.domain.contains(searchQuery, ignoreCase = true) ||
+                sheet.keyRules.any { it.contains(searchQuery, ignoreCase = true) }
             matchesLevel && matchesSearch
         }
     }
@@ -238,6 +280,34 @@ fun LessonNotesScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("توليد مذكرة جيل ثانٍ بالذكاء الاصطناعي", fontWeight = FontWeight.Bold)
                     }
+
+                    SingleChoiceSegmentedButtonRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("notes_section_switcher")
+                    ) {
+                        SegmentedButton(
+                            selected = notesSectionTab == 0,
+                            onClick = { notesSectionTab = 0 },
+                            shape = SegmentedButtonDefaults.itemShape(0, 3)
+                        ) {
+                            Text("المذكرات", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                        }
+                        SegmentedButton(
+                            selected = notesSectionTab == 1,
+                            onClick = { notesSectionTab = 1 },
+                            shape = SegmentedButtonDefaults.itemShape(1, 3)
+                        ) {
+                            Text("الوضعيات", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                        }
+                        SegmentedButton(
+                            selected = notesSectionTab == 2,
+                            onClick = { notesSectionTab = 2 },
+                            shape = SegmentedButtonDefaults.itemShape(2, 3)
+                        ) {
+                            Text("ملخصات المراجعة", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                 }
             }
 
@@ -245,7 +315,15 @@ fun LessonNotesScreen(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("ابحث بالمورد المعرفي أو المقطع...") },
+                    placeholder = {
+                        Text(
+                            when (notesSectionTab) {
+                                1 -> "ابحث في الوضعيات الانطلاقية..."
+                                2 -> "ابحث في ملخصات المراجعة والقوانين..."
+                                else -> "ابحث بالمورد المعرفي أو المقطع..."
+                            }
+                        )
+                    },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
@@ -276,6 +354,253 @@ fun LessonNotesScreen(
                 }
             }
 
+            if (notesSectionTab == 1) {
+                items(filteredLaunchSituations, key = { it.id }) { sit ->
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("launch_card_${sit.id}")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Flag,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = "${sit.level.shortLabel} • ${sit.term.arabicLabel}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = sit.domain,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Text(
+                                text = sit.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = sit.sequenceTitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = sit.problemStatement,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "التعليمات:\n${sit.tasks}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { previewingNote = sit.toLessonNote() },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("معاينة", style = MaterialTheme.typography.labelSmall)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        if (isProActive) {
+                                            WordDocxExportHelper.exportAndShareLaunchSituationDocx(context, sit, profile)
+                                                .onFailure { onMessage("تعذر تصدير ملف Word: ${it.localizedMessage}") }
+                                        } else {
+                                            onMessage("تصدير Word (.docx) متاح لمشتركي OstoraDz Pro")
+                                            onRequirePro()
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("launch_word_${sit.id}")
+                                ) {
+                                    Icon(Icons.Rounded.Article, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Word", style = MaterialTheme.typography.labelSmall)
+                                }
+                                FilledTonalButton(
+                                    onClick = { editingNote = sit.toLessonNote() },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1.2f)
+                                ) {
+                                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("تحويل لمذكرة", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (notesSectionTab == 2) {
+                items(filteredRevisionSheets, key = { it.id }) { sheet ->
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("revision_card_${sheet.id}")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Text(
+                                        text = "ملخص مراجعة • ${sheet.level.arabicLabel}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                                Text(
+                                    text = sheet.domain,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                text = sheet.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        text = "أهم القوانين والخواص:",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    sheet.keyRules.forEach { rule ->
+                                        Text(text = "• $rule", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        text = "أخطاء شائعة يجب تجنبها:",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                    sheet.commonMistakes.forEach { err ->
+                                        Text(
+                                            text = "⚠ $err",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                    }
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { previewingNote = sheet.toLessonNote() },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("معاينة و PDF", style = MaterialTheme.typography.labelSmall)
+                                }
+                                FilledTonalButton(
+                                    onClick = {
+                                        if (isProActive) {
+                                            WordDocxExportHelper.exportAndShareRevisionSheetDocx(context, sheet, profile)
+                                                .onFailure { onMessage("تعذر تصدير ملخص Word: ${it.localizedMessage}") }
+                                        } else {
+                                            onMessage("تصدير Word (.docx) متاح لمشتركي OstoraDz Pro")
+                                            onRequirePro()
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("revision_word_${sheet.id}")
+                                ) {
+                                    Icon(Icons.Rounded.Article, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("تصدير Word", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
             // Curated Best 2nd-Generation Algerian Pedagogical Notes Library
             if (filteredTemplates.isNotEmpty()) {
                 item {
@@ -486,6 +811,7 @@ fun LessonNotesScreen(
                         onDelete = { onDeleteNote(note.id) }
                     )
                 }
+            }
             }
         }
 
@@ -904,7 +1230,8 @@ private fun LessonNotePreviewScreen(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onSaveCopy: (() -> Unit)? = null,
-    onExportPdf: () -> Unit
+    onExportPdf: () -> Unit,
+    onExportWord: () -> Unit
 ) {
     BackHandler(onBack = onBack)
     val teacherName = profile?.fullName?.ifBlank { "أستاذ الرياضيات" } ?: "أستاذ الرياضيات"
@@ -912,7 +1239,7 @@ private fun LessonNotePreviewScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("معاينة المذكرة البيداغوجية") },
+                title = { Text("معاينة المذكرة البيداغوجية", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
@@ -933,15 +1260,27 @@ private fun LessonNotePreviewScreen(
                     IconButton(onClick = onEdit) {
                         Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.action_edit))
                     }
+                    OutlinedButton(
+                        onClick = onExportWord,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .padding(end = 4.dp)
+                            .testTag("export_note_docx_button")
+                    ) {
+                        Icon(Icons.Rounded.Article, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Word", style = MaterialTheme.typography.labelMedium)
+                    }
                     Button(
                         onClick = onExportPdf,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         modifier = Modifier
                             .padding(end = 8.dp)
                             .testTag("export_note_pdf_button")
                     ) {
-                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("PDF")
+                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("PDF", style = MaterialTheme.typography.labelMedium)
                     }
                 }
             )

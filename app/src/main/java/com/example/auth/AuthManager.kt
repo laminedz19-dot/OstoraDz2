@@ -2,18 +2,10 @@ package com.example.auth
 
 import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.util.Log
 import android.util.Patterns
-import androidx.credentials.ClearCredentialStateRequest
-import androidx.credentials.CredentialManager
-import androidx.credentials.CustomCredential
-import androidx.credentials.GetCredentialRequest
-import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.R
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
-import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseException
 import com.google.firebase.FirebaseNetworkException
@@ -23,7 +15,7 @@ import com.google.firebase.auth.ActionCodeSettings
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
-import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.PhoneAuthCredential
 import com.google.firebase.auth.PhoneAuthOptions
 import com.google.firebase.auth.PhoneAuthProvider
@@ -40,101 +32,50 @@ object AuthManager {
     private const val TAG = "Auth"
     private const val PREFS_NAME = "ostoradz_auth_prefs"
     private const val KEY_PENDING_EMAIL = "pending_email_link"
+    private const val KEY_PENDING_TEACHER_NAME = "pending_teacher_name"
     private val ALGERIAN_LOCAL_PHONE = Regex("^0[567]\\d{8}$")
     private val E164_PHONE = Regex("^\\+[1-9]\\d{7,14}$")
     private val SIX_DIGIT_OTP = Regex("^\\d{6}$")
 
-    fun attemptAutoSignIn(
-        context: Context,
-        credentialManager: CredentialManager,
-        scope: CoroutineScope,
-        onAuthSuccess: () -> Unit,
-        onUnauthenticated: () -> Unit
-    ) {
-        if (Firebase.auth.currentUser != null) {
-            onAuthSuccess()
-            return
-        }
-        val clientId = try {
-            context.getString(R.string.default_web_client_id)
-        } catch (_: Exception) {
-            onUnauthenticated()
-            return
-        }
-        val googleIdOption = GetGoogleIdOption.Builder()
-            .setFilterByAuthorizedAccounts(true)
-            .setServerClientId(clientId)
-            .setAutoSelectEnabled(true)
-            .build()
-        val request = GetCredentialRequest.Builder()
-            .addCredentialOption(googleIdOption)
-            .build()
-
-        scope.launch {
-            try {
-                val result = credentialManager.getCredential(context, request)
-                val cred = result.credential
-                if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                    val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                    Firebase.auth.signInWithCredential(
-                        GoogleAuthProvider.getCredential(token, null)
-                    ).await()
-                    onAuthSuccess()
-                } else {
-                    onUnauthenticated()
-                }
-            } catch (_: Exception) {
-                onUnauthenticated()
-            }
-        }
+    private tailrec fun Context?.findActivity(): Activity? = when (this) {
+        is Activity -> this
+        is ContextWrapper -> baseContext.findActivity()
+        else -> null
     }
 
-    fun onGoogleSignInClicked(
-        context: Context,
-        credentialManager: CredentialManager,
-        scope: CoroutineScope,
-        onAuthSuccess: () -> Unit,
-        onAuthError: (String) -> Unit,
-        onAuthCancelled: () -> Unit = {}
-    ) {
-        val clientId = try {
-            context.getString(R.string.default_web_client_id)
-        } catch (_: Exception) {
-            onAuthError("إعدادات تسجيل الدخول بحساب Google غير مكتملة.")
-            return
-        }
-        val activity = context as? Activity
-        if (activity == null) {
-            onAuthError("تعذر فتح نافذة تسجيل الدخول.")
-            return
-        }
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-        val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-        val request = GetCredentialRequest.Builder()
-            .addCredentialOption(signInOption)
-            .build()
+    fun savePendingTeacherName(context: Context, name: String) {
+        val clean = name.trim().take(100)
+        prefs(context).edit().apply {
+            if (clean.isNotEmpty()) putString(KEY_PENDING_TEACHER_NAME, clean)
+            else remove(KEY_PENDING_TEACHER_NAME)
+        }.apply()
+    }
 
-        scope.launch {
-            try {
-                val result = credentialManager.getCredential(activity, request)
-                val cred = result.credential
-                if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                    val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                    Firebase.auth.signInWithCredential(
-                        GoogleAuthProvider.getCredential(token, null)
-                    ).await()
-                    onAuthSuccess()
-                } else {
-                    onAuthError("نوع بيانات الاعتماد غير متوقع.")
-                }
-            } catch (e: GetCredentialCancellationException) {
-                Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-                onAuthCancelled()
-            } catch (e: Exception) {
-                Log.e(TAG, "Google Sign-In failed: ${e.javaClass.simpleName}")
-                onAuthError(e.localizedMessage ?: "تعذر تسجيل الدخول، يرجى المحاولة مجدداً.")
+    fun consumePendingTeacherName(context: Context): String {
+        val sp = prefs(context)
+        val value = sp.getString(KEY_PENDING_TEACHER_NAME, "").orEmpty().trim()
+        if (value.isNotEmpty()) {
+            sp.edit().remove(KEY_PENDING_TEACHER_NAME).apply()
+        }
+        return value
+    }
+
+    fun getConnectedAuthMethods(user: FirebaseUser): List<String> {
+        val methods = linkedSetOf<String>()
+        user.providerData.forEach { info ->
+            when (info.providerId) {
+                PhoneAuthProvider.PROVIDER_ID -> methods.add("رقم الهاتف (SMS)")
+                "password", "emailLink" -> methods.add("الحساب الإلكتروني")
             }
         }
+        if (methods.isEmpty()) {
+            if (!user.email.isNullOrBlank()) methods.add("الحساب الإلكتروني")
+            if (!user.phoneNumber.isNullOrBlank()) methods.add("رقم الهاتف")
+        }
+        return methods.toList()
     }
 
     fun normalizePhoneNumber(raw: String): String? {
@@ -159,7 +100,7 @@ object AuthManager {
             onError(context.getString(R.string.auth_phone_invalid))
             return
         }
-        val activity = context as? Activity
+        val activity = context.findActivity()
         if (activity == null) {
             onError("تعذر بدء التحقق من رقم الهاتف.")
             return
@@ -252,23 +193,15 @@ object AuthManager {
     }
 
     fun getSavedPendingEmail(context: Context): String {
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_PENDING_EMAIL, "")
-            .orEmpty()
+        return prefs(context).getString(KEY_PENDING_EMAIL, "").orEmpty()
     }
 
     private fun savePendingEmail(context: Context, email: String) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_PENDING_EMAIL, email)
-            .apply()
+        prefs(context).edit().putString(KEY_PENDING_EMAIL, email).apply()
     }
 
     private fun clearPendingEmail(context: Context) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .remove(KEY_PENDING_EMAIL)
-            .apply()
+        prefs(context).edit().remove(KEY_PENDING_EMAIL).apply()
     }
 
     fun sendEmailSignInLink(
@@ -315,12 +248,7 @@ object AuthManager {
                 onError(context.getString(R.string.auth_reset_network_error))
             } catch (e: FirebaseAuthException) {
                 Log.w(TAG, "Email link send failed: ${e.errorCode}")
-                val msg = if (e.errorCode == "ERROR_OPERATION_NOT_ALLOWED" || e.errorCode == "ERROR_UNAUTHORIZED_CONTINUE_URI") {
-                    context.getString(R.string.auth_email_provider_disabled)
-                } else {
-                    context.getString(R.string.auth_email_provider_disabled)
-                }
-                onError(msg)
+                onError(context.getString(R.string.auth_email_provider_disabled))
             } catch (e: Exception) {
                 Log.w(TAG, "Email link send failed: ${e.javaClass.simpleName}")
                 onError(context.getString(R.string.auth_email_provider_disabled))
@@ -403,20 +331,15 @@ object AuthManager {
     }
 
     fun signOut(
-        credentialManager: CredentialManager,
+        context: Context,
         scope: CoroutineScope,
         onSignOutComplete: () -> Unit = {}
     ) {
         scope.launch {
             withContext(NonCancellable) {
-                try {
-                    credentialManager.clearCredentialState(ClearCredentialStateRequest())
-                } catch (e: Exception) {
-                    Log.w(TAG, "Failed to clear credential state: ${e.message}")
-                } finally {
-                    Firebase.auth.signOut()
-                    onSignOutComplete()
-                }
+                prefs(context).edit().remove(KEY_PENDING_TEACHER_NAME).apply()
+                Firebase.auth.signOut()
+                onSignOutComplete()
             }
         }
     }

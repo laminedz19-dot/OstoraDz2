@@ -53,7 +53,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -137,7 +136,10 @@ fun OstoraAppRoot() {
             AuthenticatedOstoraShell(
                 currentUserId = user.uid,
                 userDisplayName = user.displayName.orEmpty(),
-                userEmail = user.email ?: user.phoneNumber
+                userEmail = user.email,
+                userPhone = user.phoneNumber,
+                connectedProviders = AuthManager.getConnectedAuthMethods(user),
+                accountCreatedTimestamp = user.metadata?.creationTimestamp
             )
         }
     }
@@ -147,11 +149,21 @@ fun OstoraAppRoot() {
 private fun AuthenticatedOstoraShell(
     currentUserId: String,
     userDisplayName: String,
-    userEmail: String?
+    userEmail: String?,
+    userPhone: String?,
+    connectedProviders: List<String>,
+    accountCreatedTimestamp: Long?
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val effectiveDisplayName = remember(currentUserId, userDisplayName) {
+        val pendingName = AuthManager.consumePendingTeacherName(context)
+        when {
+            pendingName.isNotBlank() -> pendingName
+            userDisplayName.isNotBlank() -> userDisplayName
+            else -> ""
+        }
+    }
 
     val viewModel: OstoraViewModel = viewModel(
         key = currentUserId,
@@ -165,7 +177,7 @@ private fun AuthenticatedOstoraShell(
                 OstoraViewModel(
                     repository = OstoraRepository(db),
                     currentUserId = currentUserId,
-                    defaultDisplayName = userDisplayName
+                    defaultDisplayName = effectiveDisplayName
                 )
             }
         }
@@ -413,6 +425,7 @@ private fun AuthenticatedOstoraShell(
                                 onSaveGrade = { grade, onDone -> viewModel.saveStudentGrade(grade, onDone) },
                                 onDeleteGrade = { id -> viewModel.deleteStudentGrade(id) },
                                 onImportGradesBatch = { list, onDone -> viewModel.importStudentGradesBatch(list, onDone) },
+                                onAutoFillObservations = { list -> viewModel.autoFillRaqmanaObservations(list) },
                                 onGenerateRemediation = { classLabel, level, term, struggling, focus ->
                                     viewModel.generateAiRemediationWorksheet(
                                         classLabel = classLabel,
@@ -428,7 +441,9 @@ private fun AuthenticatedOstoraShell(
                                 },
                                 onSaveTimetableSlot = { slot, onDone -> viewModel.saveTimetableSlot(slot, onDone) },
                                 onDeleteTimetableSlot = { id -> viewModel.deleteTimetableSlot(id) },
-                                onLogSlotToDaily = { slot -> viewModel.logSlotToDailyNotebook(slot) },
+                                onLogSlotToDaily = { slot, hw, obs, resKey ->
+                                    viewModel.logSlotToDailyNotebook(slot, hw, obs, resKey)
+                                },
                                 onSaveAttendance = { rec, onDone -> viewModel.saveAttendanceRecord(rec, onDone) },
                                 onDeleteAttendance = { id -> viewModel.deleteAttendanceRecord(id) },
                                 onSyncAttendanceToGradebook = { rec -> viewModel.syncAttendanceToGradebook(rec) },
@@ -438,6 +453,9 @@ private fun AuthenticatedOstoraShell(
                                 profile = profile,
                                 isAdmin = viewModel.isAdmin,
                                 userEmail = userEmail,
+                                userPhone = userPhone,
+                                connectedProviders = connectedProviders,
+                                accountCreatedTimestamp = accountCreatedTimestamp,
                                 notesCount = notes.size,
                                 assessmentsCount = assessments.size,
                                 onOpenSubscription = { showSubscriptionScreen = true },
@@ -445,7 +463,7 @@ private fun AuthenticatedOstoraShell(
                                     viewModel.saveProfileHeader(name, wilaya, school, year, levels)
                                 },
                                 onSignOut = {
-                                    AuthManager.signOut(credentialManager, scope)
+                                    AuthManager.signOut(context, scope)
                                 }
                             )
                         }

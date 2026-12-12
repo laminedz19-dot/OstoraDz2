@@ -59,6 +59,87 @@ object GradeCsvHelper {
         outFile
     }
 
+    /**
+     * Generates an authentic Algerian Middle School (CEM) Raqmana term observation
+     * based on the computed term average and continuous evaluation score.
+     */
+    fun generateAutoObservation(avg: Double, continuousEval: Double = avg): String = when {
+        avg >= 17.5 -> "نتائج ممتازة جداً، واصل هذا التفوق والاجتهاد"
+        avg >= 15.0 -> "عمل ممتاز ونتائج مشرّفة، واصل على هذا المنوال"
+        avg >= 13.0 -> "نتائج جيدة ومجهود مستحسن، يمكنك الوصول للامتياز"
+        avg >= 11.0 -> "نتائج حسنة، بإمكانك تقديم الأفضل بمزيد من التركيز"
+        avg >= 10.0 -> if (continuousEval >= 13.0) {
+            "نتائج متوسطة مع انضباط حسن، ركّز أكثر في الاختبارات"
+        } else {
+            "نتائج متوسطة، يلزمك بذل مجهود أكبر في المراجعة"
+        }
+        avg >= 8.0 -> "دون المعدل، يحتاج للمراجعة المنتظمة وحصص المعالجة"
+        else -> "نتائج ضعيفة، ضرورة المتابعة المستمرة والدعم البيداغوجي"
+    }
+
+    fun buildRaqmanaCopyText(
+        classLabel: String,
+        termLabel: String,
+        grades: List<StudentGrade>
+    ): String = buildString {
+        appendLine("كشف ملاحظات الأرضية الرقمية — $classLabel ($termLabel)")
+        appendLine("----------------------------------------")
+        grades.sortedBy { it.studentName }.forEachIndexed { idx, g ->
+            val avg = g.computeTermAverage()
+            val remark = g.observation.ifBlank { generateAutoObservation(avg, g.continuousEval) }
+            appendLine("${idx + 1}. ${g.studentName} | المعدل: ${String.format(Locale.US, "%.2f", avg)} | $remark")
+        }
+    }
+
+    fun exportAndShareRaqmanaCsv(
+        context: Context,
+        classLabel: String,
+        termLabel: String,
+        grades: List<StudentGrade>
+    ): Result<File> = runCatching {
+        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val safeClass = classLabel.replace(Regex("[^a-zA-Z0-9\\u0600-\\u06FF_-]"), "_")
+        val outFile = File(dir, "OstoraDz_Raqmana_${safeClass}_${System.currentTimeMillis()}.csv")
+
+        val sb = StringBuilder()
+        sb.append('\uFEFF')
+        sb.appendLine("الرقم,الاسم واللقب,التقويم المستمر,الفرض,الاختبار,المعدل الفصلي,التقدير والملاحظة (الأرضية الرقمية)")
+        grades.sortedBy { it.studentName }.forEachIndexed { idx, g ->
+            val avg = g.computeTermAverage()
+            val avgStr = String.format(Locale.US, "%.2f", avg)
+            val remark = g.observation.ifBlank { generateAutoObservation(avg, g.continuousEval) }
+            sb.appendLine(
+                listOf(
+                    (idx + 1).toString(),
+                    csvEscape(g.studentName),
+                    g.continuousEval.toString(),
+                    g.testScore.toString(),
+                    g.examScore.toString(),
+                    avgStr,
+                    csvEscape(remark)
+                ).joinToString(",")
+            )
+        }
+        outFile.writeText(sb.toString(), Charsets.UTF_8)
+
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            outFile
+        )
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/csv"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "ملف الأرضية الرقمية - $classLabel ($termLabel)")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(intent, "مشاركة ملف الأرضية الرقمية (CSV)").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+        outFile
+    }
+
     fun readTextFromUri(context: Context, uri: Uri): Result<String> = runCatching {
         context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
             it.readText()

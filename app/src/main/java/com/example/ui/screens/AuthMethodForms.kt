@@ -50,6 +50,8 @@ import kotlinx.coroutines.CoroutineScope
 
 @Composable
 internal fun EmailLinkAuthForm(
+    isSignUpMode: Boolean,
+    pendingTeacherName: String,
     scope: CoroutineScope,
     isBusy: Boolean,
     onBusyChange: (Boolean) -> Unit,
@@ -67,6 +69,9 @@ internal fun EmailLinkAuthForm(
         if (!isBusy) {
             errorMessage = null
             infoMessage = null
+            if (isSignUpMode) {
+                AuthManager.savePendingTeacherName(context, pendingTeacherName)
+            }
             onBusyChange(true)
             AuthManager.sendEmailSignInLink(
                 context = context,
@@ -88,6 +93,9 @@ internal fun EmailLinkAuthForm(
     val completeLinkAction: () -> Unit = {
         if (!isBusy) {
             errorMessage = null
+            if (isSignUpMode) {
+                AuthManager.savePendingTeacherName(context, pendingTeacherName)
+            }
             onBusyChange(true)
             AuthManager.completeEmailLinkSignIn(
                 context = context,
@@ -111,13 +119,15 @@ internal fun EmailLinkAuthForm(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = stringResource(R.string.auth_email_helper),
+            text = stringResource(
+                if (isSignUpMode) R.string.auth_email_signup_helper else R.string.auth_email_helper
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
 
         OutlinedTextField(
             value = email,
@@ -177,8 +187,9 @@ internal fun EmailLinkAuthForm(
 
         AuthFeedbackBanner(errorMessage = errorMessage, infoMessage = infoMessage)
 
+        val completingLink = showLinkField && emailLink.isNotBlank()
         Button(
-            onClick = if (showLinkField && emailLink.isNotBlank()) completeLinkAction else sendLinkAction,
+            onClick = if (completingLink) completeLinkAction else sendLinkAction,
             enabled = !isBusy && email.isNotBlank(),
             shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(
@@ -189,7 +200,7 @@ internal fun EmailLinkAuthForm(
                 .fillMaxWidth()
                 .heightIn(min = 54.dp)
                 .testTag(
-                    if (showLinkField && emailLink.isNotBlank()) "complete_email_link_button"
+                    if (completingLink) "complete_email_link_button"
                     else "send_email_link_button"
                 )
         ) {
@@ -206,18 +217,19 @@ internal fun EmailLinkAuthForm(
                 )
             } else {
                 Icon(
-                    imageVector = if (showLinkField && emailLink.isNotBlank()) Icons.Rounded.Link else Icons.Rounded.Email,
+                    imageVector = if (completingLink) Icons.Rounded.Link else Icons.Rounded.Email,
                     contentDescription = null,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(19.dp)
                 )
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = if (showLinkField && emailLink.isNotBlank()) {
-                        stringResource(R.string.auth_email_complete)
-                    } else {
-                        stringResource(R.string.auth_email_send_link)
+                    text = when {
+                        completingLink && isSignUpMode -> stringResource(R.string.auth_email_signup_complete)
+                        completingLink -> stringResource(R.string.auth_email_complete)
+                        isSignUpMode -> stringResource(R.string.auth_email_signup_send_link)
+                        else -> stringResource(R.string.auth_email_send_link)
                     },
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.titleSmall
                 )
             }
         }
@@ -238,30 +250,34 @@ internal fun EmailLinkAuthForm(
             }
         }
 
-        TextButton(
-            onClick = onOpenForgotPassword,
-            enabled = !isBusy,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .testTag("email_tab_forgot_password_button")
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.LockReset,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = stringResource(R.string.auth_forgot_password),
-                style = MaterialTheme.typography.labelLarge
-            )
+        if (!isSignUpMode) {
+            TextButton(
+                onClick = onOpenForgotPassword,
+                enabled = !isBusy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("email_tab_forgot_password_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.LockReset,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.auth_forgot_password),
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
         }
     }
 }
 
 @Composable
 internal fun PhoneOtpAuthForm(
+    isSignUpMode: Boolean,
+    pendingTeacherName: String,
     scope: CoroutineScope,
     isBusy: Boolean,
     onBusyChange: (Boolean) -> Unit,
@@ -278,6 +294,9 @@ internal fun PhoneOtpAuthForm(
         if (!isBusy) {
             errorMessage = null
             infoMessage = null
+            if (isSignUpMode) {
+                AuthManager.savePendingTeacherName(context, pendingTeacherName)
+            }
             onBusyChange(true)
             AuthManager.sendPhoneVerificationCode(
                 context = context,
@@ -305,6 +324,9 @@ internal fun PhoneOtpAuthForm(
         val verId = verificationId
         if (!isBusy && verId != null) {
             errorMessage = null
+            if (isSignUpMode) {
+                AuthManager.savePendingTeacherName(context, pendingTeacherName)
+            }
             onBusyChange(true)
             AuthManager.verifyPhoneOtpCode(
                 context = context,
@@ -328,7 +350,9 @@ internal fun PhoneOtpAuthForm(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = stringResource(R.string.auth_phone_helper),
+            text = stringResource(
+                if (isSignUpMode) R.string.auth_phone_signup_helper else R.string.auth_phone_helper
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
@@ -416,7 +440,9 @@ internal fun PhoneOtpAuthForm(
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    text = stringResource(R.string.auth_signing_in),
+                    text = stringResource(
+                        if (isSignUpMode) R.string.auth_signing_up else R.string.auth_signing_in
+                    ),
                     style = MaterialTheme.typography.titleMedium
                 )
             } else {
@@ -427,10 +453,10 @@ internal fun PhoneOtpAuthForm(
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    text = if (verificationId == null) {
-                        stringResource(R.string.auth_phone_send_code)
-                    } else {
-                        stringResource(R.string.auth_phone_verify_code)
+                    text = when {
+                        verificationId == null -> stringResource(R.string.auth_phone_send_code)
+                        isSignUpMode -> stringResource(R.string.auth_phone_signup_verify_code)
+                        else -> stringResource(R.string.auth_phone_verify_code)
                     },
                     style = MaterialTheme.typography.titleMedium
                 )

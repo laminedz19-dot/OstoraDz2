@@ -25,17 +25,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -49,6 +56,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -76,6 +85,9 @@ import com.example.ui.theme.AmberGold
 import com.example.ui.theme.AmberGoldLight
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.EmeraldPrimary
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -83,6 +95,9 @@ fun ProfileScreen(
     profile: TeacherProfile?,
     isAdmin: Boolean,
     userEmail: String?,
+    userPhone: String? = null,
+    connectedProviders: List<String> = emptyList(),
+    accountCreatedTimestamp: Long? = null,
     notesCount: Int,
     assessmentsCount: Int,
     onOpenSubscription: () -> Unit,
@@ -99,10 +114,20 @@ fun ProfileScreen(
                 ?: listOf("1AM", "2AM", "3AM", "4AM")
         )
     }
+    var showSignOutConfirm by remember { mutableStateOf(false) }
 
     val totalResources = AlgerianCurriculumCatalog.allResourcesCount().coerceAtLeast(1)
     val completedResources = profile?.completedResources?.size ?: 0
     val progressPercent = ((completedResources * 100) / totalResources).coerceIn(0, 100)
+    val primaryContact = userEmail?.takeIf { it.isNotBlank() } ?: userPhone?.takeIf { it.isNotBlank() }
+    val joinedDateLabel = remember(accountCreatedTimestamp, profile?.createdAt) {
+        val millis = accountCreatedTimestamp?.takeIf { it > 0L } ?: profile?.createdAt?.toDate()?.time
+        if (millis != null) {
+            SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(millis))
+        } else {
+            "—"
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -111,6 +136,53 @@ fun ProfileScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // Dedicated "حسابي" Top Bar
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.AccountCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.nav_profile),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(EmeraldPrimary)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "متصل • جلسة نشطة",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+            }
+        }
+
         // Teacher Identity Hero Card
         item {
             Card(
@@ -149,9 +221,9 @@ fun ProfileScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (!userEmail.isNullOrBlank()) {
+                                if (!primaryContact.isNullOrBlank()) {
                                     Text(
-                                        text = userEmail,
+                                        text = primaryContact,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = AmberGoldLight,
                                         maxLines = 1,
@@ -186,6 +258,83 @@ fun ProfileScreen(
                                 modifier = Modifier.weight(1f),
                                 value = "$progressPercent%",
                                 label = "التدرج"
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // My Account Credentials & Persistent Session Card
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("my_account_details_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Security,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "معلومات حسابي وطريقة الدخول",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    AccountDetailRow(
+                        icon = Icons.Rounded.Email,
+                        label = "الحساب الإلكتروني",
+                        value = userEmail?.takeIf { it.isNotBlank() } ?: "غير مرتبط"
+                    )
+                    AccountDetailRow(
+                        icon = Icons.Rounded.Phone,
+                        label = "رقم الهاتف",
+                        value = userPhone?.takeIf { it.isNotBlank() } ?: "غير مرتبط"
+                    )
+                    AccountDetailRow(
+                        icon = Icons.Rounded.VerifiedUser,
+                        label = "طريقة التسجيل والدخول",
+                        value = connectedProviders.ifEmpty { listOf("حساب OstoraDz") }.joinToString(" • ")
+                    )
+                    AccountDetailRow(
+                        icon = Icons.Rounded.EventAvailable,
+                        label = "تاريخ إنشاء الحساب",
+                        value = joinedDateLabel
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Verified,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "حسابك محفوظ ونشط تلقائياً — تبقى داخل التطبيق إلى غاية الضغط على تسجيل الخروج.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
                     }
@@ -268,7 +417,7 @@ fun ProfileScreen(
                     Text(
                         text = when {
                             isAdmin -> "يمكنك توليد رموز التفعيل، مراجعة طلبات الدفع، وتحديث حساب CCP / BaridiMob."
-                            subStatus == SubscriptionStatus.ACTIVE -> "باقتك النشطة: ${subPlan.arabicTitle} — جميع المزايا الاحترافية وتصدير PDF مفعّلة."
+                            subStatus == SubscriptionStatus.ACTIVE -> "باقتك النشطة: ${subPlan.arabicTitle} — جميع المزايا الاحترافية وتصدير PDF و Word مفعّلة."
                             isActiveTrial -> "أنت في الفترة التجريبية المجانية (متبقي $trialDaysLeft أيام) — جميع مزايا Pro مفتوحة لك."
                             subStatus == SubscriptionStatus.PENDING -> "تم إرسال وصل الدفع وجارٍ مراجعته من طرف الإدارة."
                             else -> "فعّل OstoraDz Pro فوراً برمز اشتراك أو عبر بريدي موب و CCP لفتح التصدير الرسمي."
@@ -441,7 +590,6 @@ fun ProfileScreen(
                             .testTag("profile_wilaya_input")
                     )
 
-                    // Quick Wilaya Picker Strip
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = "اختيار سريع للولاية:",
@@ -547,12 +695,17 @@ fun ProfileScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "إدارة الجلسة والحساب",
+                        text = "إدارة الجلسة وتسجيل الخروج",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
+                    Text(
+                        text = "ستبقى داخل التطبيق عند كل فتح جديد إلى غاية الضغط على زر تسجيل الخروج أدناه.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     OutlinedButton(
-                        onClick = onSignOut,
+                        onClick = { showSignOutConfirm = true },
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = MaterialTheme.colorScheme.error
@@ -571,6 +724,90 @@ fun ProfileScreen(
                     }
                 }
             }
+        }
+    }
+
+    if (showSignOutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showSignOutConfirm = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Logout,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error
+                )
+            },
+            title = { Text("تأكيد تسجيل الخروج") },
+            text = {
+                Text(
+                    "هل تريد تسجيل الخروج من حسابك؟ ستعود إلى شاشة التسجيل وتسجيل الدخول، وتبقى جميع مذكراتك وبياناتك محفوظة سحابياً بأمان."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showSignOutConfirm = false
+                        onSignOut()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.testTag("confirm_sign_out_button")
+                ) {
+                    Text(stringResource(R.string.action_sign_out))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showSignOutConfirm = false },
+                    modifier = Modifier.testTag("cancel_sign_out_button")
+                ) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun AccountDetailRow(
+    icon: ImageVector,
+    label: String,
+    value: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier.size(34.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

@@ -241,17 +241,28 @@ fun DashboardScreen(
                                     }
                                 }
                                 Surface(
-                                    shape = CircleShape,
-                                    color = Color.White.copy(alpha = 0.16f)
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color.White.copy(alpha = 0.18f),
+                                    modifier = Modifier
+                                        .clickable(onClick = onOpenProfile)
+                                        .testTag("open_profile_button")
                                 ) {
-                                    IconButton(
-                                        onClick = onOpenProfile,
-                                        modifier = Modifier.testTag("open_profile_button")
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Person,
-                                            contentDescription = stringResource(R.string.cd_profile),
-                                            tint = Color.White
+                                            contentDescription = stringResource(R.string.nav_profile),
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = stringResource(R.string.nav_profile),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
                                         )
                                     }
                                 }

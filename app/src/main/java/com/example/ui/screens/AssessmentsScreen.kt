@@ -68,9 +68,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.rounded.Architecture
+import androidx.compose.material.icons.rounded.Article
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.runtime.mutableIntStateOf
@@ -81,11 +83,13 @@ import com.example.data.AlgerianCurriculumCatalog
 import com.example.data.AssessmentDoc
 import com.example.data.AssessmentType
 import com.example.data.BemExamCatalog
+import com.example.data.DiagnosticAndLaunchCatalog
 import com.example.data.ExerciseItem
 import com.example.data.GeometryFigureParser
 import com.example.data.MathLevel
 import com.example.data.PdfExportHelper
 import com.example.data.TeacherProfile
+import com.example.data.WordDocxExportHelper
 import com.example.ui.components.GeometryFigureCanvas
 import com.example.ui.components.GeometrySketcherDialog
 import com.example.ui.components.MathSymbolToolbar
@@ -110,6 +114,12 @@ fun AssessmentsScreen(
     var sectionTab by remember(initialSectionTab) { mutableIntStateOf(initialSectionTab) }
     var selectedTypeFilter by remember { mutableStateOf<String?>(null) }
     var selectedBemDomain by remember { mutableStateOf("الكل") }
+    var integrationSubMode by remember { mutableIntStateOf(0) }
+    var integrationLevel by remember { mutableStateOf(MathLevel.AM4) }
+    var seriesTerm by remember { mutableStateOf(AcademicTerm.T1) }
+    var seriesType by remember { mutableStateOf(AssessmentType.HOMEWORK) }
+    var customSeriesTitle by remember { mutableStateOf("") }
+    var selectedHwIds by remember { mutableStateOf(setOf<String>()) }
     var editingDoc by remember { mutableStateOf<AssessmentDoc?>(null) }
     var previewingDoc by remember { mutableStateOf<AssessmentDoc?>(null) }
 
@@ -147,6 +157,15 @@ fun AssessmentsScreen(
                     onMessage("تصدير المواضيع بصيغة PDF متاح لمشتركي OstoraDz Pro")
                     onRequirePro()
                 }
+            },
+            onExportWord = { withSolutions ->
+                if (isProActive) {
+                    WordDocxExportHelper.exportAndShareAssessmentDocx(context, previewingDoc!!, profile, withSolutions)
+                        .onFailure { onMessage("تعذر تصدير ملف Word: ${it.localizedMessage}") }
+                } else {
+                    onMessage("تصدير المواضيع بصيغة Word (.docx) متاح لمشتركي OstoraDz Pro")
+                    onRequirePro()
+                }
             }
         )
         return
@@ -167,11 +186,11 @@ fun AssessmentsScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "صانع الفروض وحقيبة شهادة BEM",
+                        text = "الفروض، الاختبارات والتقويمات التشخيصية",
                         style = MaterialTheme.typography.headlineMedium
                     )
                     Text(
-                        text = "صمّم مواضيعك بسلم التنقيط والتصحيح النموذجي أو صدّرها بنسختين (التلميذ + التصحيح)",
+                        text = "صمّم مواضيعك بسلم التنقيط والتصحيح النموذجي وصدّرها بصيغتي PDF و Word",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -183,16 +202,30 @@ fun AssessmentsScreen(
                         SegmentedButton(
                             selected = sectionTab == 0,
                             onClick = { sectionTab = 0 },
-                            shape = SegmentedButtonDefaults.itemShape(0, 2)
+                            shape = SegmentedButtonDefaults.itemShape(0, 4)
                         ) {
-                            Text("مواضيعي (${assessments.size})")
+                            Text("مواضيعي", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
                         }
                         SegmentedButton(
                             selected = sectionTab == 1,
                             onClick = { sectionTab = 1 },
-                            shape = SegmentedButtonDefaults.itemShape(1, 2)
+                            shape = SegmentedButtonDefaults.itemShape(1, 4)
                         ) {
-                            Text("حقيبة BEM (4م)")
+                            Text("BEM", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                        }
+                        SegmentedButton(
+                            selected = sectionTab == 2,
+                            onClick = { sectionTab = 2 },
+                            shape = SegmentedButtonDefaults.itemShape(2, 4)
+                        ) {
+                            Text("تشخيصية", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                        }
+                        SegmentedButton(
+                            selected = sectionTab == 3,
+                            onClick = { sectionTab = 3 },
+                            shape = SegmentedButtonDefaults.itemShape(3, 4)
+                        ) {
+                            Text("إدماج وسلاسل", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
                         }
                     }
 
@@ -342,6 +375,143 @@ fun AssessmentsScreen(
                         }
                     }
                 }
+            } else if (sectionTab == 2) {
+                // Diagnostic Assessments (1AM–4AM)
+                items(DiagnosticAndLaunchCatalog.diagnosticExams, key = { it.id }) { diag ->
+                    val doc = remember(diag) { diag.toAssessmentDoc() }
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { previewingDoc = doc }
+                            .testTag("diag_card_${diag.id}")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Quiz,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = "تقويم تشخيصي • ${diag.level.arabicLabel}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "${diag.durationLabel} • 20 ن",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                text = diag.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "المكتسبات القبلية المستهدفة: ${diag.targetPrerequisites.joinToString(" • ")}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { previewingDoc = doc },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("معاينة وحل", style = MaterialTheme.typography.labelSmall)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        if (isProActive) {
+                                            WordDocxExportHelper.exportAndShareAssessmentDocx(context, doc, profile, false)
+                                                .onFailure { onMessage("تعذر تصدير ملف Word: ${it.localizedMessage}") }
+                                        } else {
+                                            onMessage("تصدير Word (.docx) متاح لمشتركي OstoraDz Pro")
+                                            onRequirePro()
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(0.9f)
+                                ) {
+                                    Icon(Icons.Rounded.Article, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Word", style = MaterialTheme.typography.labelSmall)
+                                }
+                                FilledTonalButton(
+                                    onClick = { onSaveAssessment(doc) { sectionTab = 0 } },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1.1f)
+                                ) {
+                                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("حفظ بمواضيعي", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (sectionTab == 3) {
+                integrationAndHomeworkItems(
+                    subMode = integrationSubMode,
+                    onSelectSubMode = { integrationSubMode = it },
+                    selectedLevel = integrationLevel,
+                    onSelectLevel = { integrationLevel = it },
+                    selectedSeriesTerm = seriesTerm,
+                    onSelectSeriesTerm = { seriesTerm = it },
+                    selectedSeriesType = seriesType,
+                    onSelectSeriesType = { seriesType = it },
+                    customSeriesTitle = customSeriesTitle,
+                    onCustomSeriesTitleChange = { customSeriesTitle = it },
+                    selectedExerciseIds = selectedHwIds,
+                    onToggleExerciseId = { id ->
+                        selectedHwIds = if (id in selectedHwIds) selectedHwIds - id else selectedHwIds + id
+                    },
+                    onSelectAllForLevel = { entries ->
+                        selectedHwIds = selectedHwIds + entries.map { it.id }
+                    },
+                    onPreviewDoc = { doc -> previewingDoc = doc },
+                    onSaveDoc = { doc -> onSaveAssessment(doc) { sectionTab = 0 } },
+                    onExportIntegrationWord = { sit, includeSol ->
+                        if (isProActive) {
+                            WordDocxExportHelper.exportAndShareIntegrationSituationDocx(context, sit, profile, includeSol)
+                                .onFailure { onMessage("تعذر تصدير ملف Word: ${it.localizedMessage}") }
+                        } else {
+                            onMessage("تصدير Word (.docx) متاح لمشتركي OstoraDz Pro")
+                            onRequirePro()
+                        }
+                    }
+                )
             } else {
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1016,7 +1186,8 @@ private fun AssessmentPreviewScreen(
     profile: TeacherProfile?,
     onBack: () -> Unit,
     onEdit: () -> Unit,
-    onExportPdf: (Boolean) -> Unit
+    onExportPdf: (Boolean) -> Unit,
+    onExportWord: (Boolean) -> Unit
 ) {
     BackHandler(onBack = onBack)
     var showSolutions by remember { mutableStateOf(false) }
@@ -1024,7 +1195,7 @@ private fun AssessmentPreviewScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("معاينة الموضوع") },
+                title = { Text("معاينة الموضوع", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
@@ -1037,15 +1208,27 @@ private fun AssessmentPreviewScreen(
                     IconButton(onClick = onEdit) {
                         Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.action_edit))
                     }
+                    OutlinedButton(
+                        onClick = { onExportWord(showSolutions) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .padding(end = 4.dp)
+                            .testTag("export_exam_docx_button")
+                    ) {
+                        Icon(Icons.Rounded.Article, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Word", style = MaterialTheme.typography.labelMedium)
+                    }
                     Button(
                         onClick = { onExportPdf(showSolutions) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         modifier = Modifier
                             .padding(end = 8.dp)
                             .testTag("export_exam_pdf_button")
                     ) {
-                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("PDF")
+                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("PDF", style = MaterialTheme.typography.labelMedium)
                     }
                 }
             )
@@ -1089,7 +1272,7 @@ private fun AssessmentPreviewScreen(
                 ) {
                     Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("نسخة التلميذ PDF", style = MaterialTheme.typography.labelMedium)
+                    Text("التلميذ PDF", style = MaterialTheme.typography.labelMedium)
                 }
                 Button(
                     onClick = { onExportPdf(true) },
@@ -1100,7 +1283,35 @@ private fun AssessmentPreviewScreen(
                 ) {
                     Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("التصحيح النموذجي PDF", style = MaterialTheme.typography.labelMedium)
+                    Text("التصحيح PDF", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { onExportWord(false) },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("export_student_docx_button")
+                ) {
+                    Icon(Icons.Rounded.Article, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("التلميذ Word", style = MaterialTheme.typography.labelMedium)
+                }
+                FilledTonalButton(
+                    onClick = { onExportWord(true) },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("export_solution_docx_button")
+                ) {
+                    Icon(Icons.Rounded.Article, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("التصحيح Word", style = MaterialTheme.typography.labelMedium)
                 }
             }
 

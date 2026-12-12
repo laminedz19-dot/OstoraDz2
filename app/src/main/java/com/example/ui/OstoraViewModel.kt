@@ -412,10 +412,18 @@ class OstoraViewModel(
         }
     }
 
-    fun logSlotToDailyNotebook(slot: TimetableSlot) {
+    fun logSlotToDailyNotebook(
+        slot: TimetableSlot,
+        homeworkNote: String = "",
+        observationNote: String = "",
+        markResourceKey: String? = null
+    ) {
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         val title = slot.linkedNoteTitle.ifBlank {
             "حصة رياضيات (${slot.startTime} - ${slot.endTime})"
+        }
+        val finalObs = observationNote.trim().ifBlank {
+            if (slot.room.isNotBlank()) "تم الترحيل من جدول التوقيت (${slot.room})" else "تم الترحيل من جدول التوقيت"
         }
         val entry = PedagogicalLog(
             classGroup = slot.classGroup,
@@ -423,17 +431,47 @@ class OstoraViewModel(
             sessionDate = today,
             activityType = LogActivityType.LESSON.code,
             lessonTitle = title,
-            homeworkNote = "",
-            observation = if (slot.room.isNotBlank()) "تم الترحيل من جدول التوقيت (${slot.room})" else "تم الترحيل من جدول التوقيت"
+            homeworkNote = homeworkNote.trim().take(500),
+            observation = finalObs.take(1000)
         )
         viewModelScope.launch {
             repository.savePedagogicalLog(entry)
                 .onSuccess {
-                    _feedbackMessage.tryEmit("تم ترحيل حصة ${slot.classGroup} تلقائياً إلى دفتر النصوص")
+                    if (!markResourceKey.isNullOrBlank()) {
+                        val currentProfile = (profileState.value as? UiState.Success)?.data
+                        if (currentProfile != null && markResourceKey !in currentProfile.completedResources) {
+                            repository.updateCompletedResources(currentProfile.completedResources + markResourceKey)
+                        }
+                        _feedbackMessage.tryEmit("تم ترحيل حصة ${slot.classGroup} إلى دفتر النصوص وتحديث التدرج السنوي ✓")
+                    } else {
+                        _feedbackMessage.tryEmit("تم ترحيل حصة ${slot.classGroup} تلقائياً إلى دفتر النصوص")
+                    }
                 }
                 .onFailure {
                     _feedbackMessage.tryEmit(it.message ?: "تعذر ترحيل الحصة إلى الدفتر اليومي")
                 }
+        }
+    }
+
+    fun autoFillRaqmanaObservations(grades: List<StudentGrade>) {
+        if (grades.isEmpty()) return
+        viewModelScope.launch {
+            var updatedCount = 0
+            for (g in grades) {
+                val autoRemark = com.example.data.GradeCsvHelper.generateAutoObservation(
+                    avg = g.computeTermAverage(),
+                    continuousEval = g.continuousEval
+                )
+                if (g.observation != autoRemark) {
+                    val res = repository.saveStudentGrade(g.copy(observation = autoRemark))
+                    if (res.isSuccess) updatedCount += 1
+                }
+            }
+            if (updatedCount > 0) {
+                _feedbackMessage.tryEmit("تم توليد وحفظ ملاحظات الرقمنة لـ $updatedCount تلميذ تلقائياً")
+            } else {
+                _feedbackMessage.tryEmit("ملاحظات جميع التلاميذ محدّثة بالفعل")
+            }
         }
     }
 

@@ -5,10 +5,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -39,18 +37,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.LockReset
 import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.MarkEmailRead
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,12 +58,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,7 +85,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.auth.AuthManager
 import com.example.ui.theme.AmberGold
@@ -100,10 +98,13 @@ fun AuthScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
 
-    // 0 = primary Google view, 1 = Email link expanded, 2 = Phone OTP expanded
-    var selectedAltMethod by remember { mutableIntStateOf(0) }
+    // Top-level mode: 0 = تسجيل الدخول (Sign In), 1 = التسجيل (Sign Up)
+    var authMode by rememberSaveable { mutableIntStateOf(0) }
+    // Auth method within each mode: 0 = الحساب الإلكتروني (Email), 1 = الهاتف (Phone)
+    var authMethod by rememberSaveable { mutableIntStateOf(0) }
+    var signupTeacherName by rememberSaveable { mutableStateOf("") }
+
     var isSigningIn by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -113,29 +114,20 @@ fun AuthScreen(
     var resetErrorMessage by remember { mutableStateOf<String?>(null) }
     var resetSuccessMessage by remember { mutableStateOf<String?>(null) }
 
+    val isSignUpMode = authMode == 1
     val isBusy = isSigningIn || isSendingReset
 
-    BackHandler(enabled = isResetPasswordMode || selectedAltMethod != 0) {
+    BackHandler(enabled = isResetPasswordMode || authMode == 1) {
         if (!isBusy) {
             if (isResetPasswordMode) {
                 isResetPasswordMode = false
                 resetErrorMessage = null
                 resetSuccessMessage = null
-            } else {
-                selectedAltMethod = 0
+            } else if (authMode == 1) {
+                authMode = 0
                 errorMessage = null
             }
         }
-    }
-
-    LaunchedEffect(Unit) {
-        AuthManager.attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            scope = scope,
-            onAuthSuccess = onAuthSuccess,
-            onUnauthenticated = { /* Stay on full-screen sign-in experience */ }
-        )
     }
 
     val submitResetEmail: () -> Unit = {
@@ -171,10 +163,8 @@ fun AuthScreen(
                 .imePadding(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // 1. Full-Bleed Atmospheric Math Studio Hero Banner
             AuthHeroHeader()
 
-            // 2. Overlapping Curved Surface Card (Editorial Sheet)
             Surface(
                 shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
                 color = MaterialTheme.colorScheme.surface,
@@ -195,10 +185,9 @@ fun AuthScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 520.dp)
-                            .padding(horizontal = 24.dp, vertical = 26.dp),
+                            .padding(horizontal = 22.dp, vertical = 22.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Subtle sheet drag accent pill
                         Box(
                             modifier = Modifier
                                 .width(40.dp)
@@ -207,7 +196,7 @@ fun AuthScreen(
                                 .background(MaterialTheme.colorScheme.outlineVariant)
                         )
 
-                        Spacer(Modifier.height(20.dp))
+                        Spacer(Modifier.height(18.dp))
 
                         AnimatedContent(
                             targetState = isResetPasswordMode,
@@ -239,8 +228,56 @@ fun AuthScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
+                                    // 1. Primary First-Page Switcher: تسجيل الدخول | التسجيل
+                                    Surface(
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(4.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            AuthTopModeTab(
+                                                label = stringResource(R.string.auth_mode_login),
+                                                icon = Icons.Rounded.Login,
+                                                selected = !isSignUpMode,
+                                                enabled = !isBusy,
+                                                onClick = {
+                                                    authMode = 0
+                                                    errorMessage = null
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("auth_mode_login_tab")
+                                            )
+                                            AuthTopModeTab(
+                                                label = stringResource(R.string.auth_mode_signup),
+                                                icon = Icons.Rounded.PersonAdd,
+                                                selected = isSignUpMode,
+                                                enabled = !isBusy,
+                                                onClick = {
+                                                    authMode = 1
+                                                    errorMessage = null
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("auth_mode_signup_tab")
+                                            )
+                                        }
+                                    }
+
+                                    Spacer(Modifier.height(18.dp))
+
                                     Text(
-                                        text = "مرحباً بك أستاذ(ة) الرياضيات",
+                                        text = if (isSignUpMode) {
+                                            "إنشاء حساب أستاذ جديد"
+                                        } else {
+                                            "تسجيل الدخول إلى حسابك"
+                                        },
                                         style = MaterialTheme.typography.headlineSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface,
@@ -250,148 +287,64 @@ fun AuthScreen(
                                     Spacer(Modifier.height(6.dp))
 
                                     Text(
-                                        text = "سجّل الدخول للوصول إلى مذكراتك وفروضك والبدء بفترة تجريبية مجانية لمدة 7 أيام",
+                                        text = if (isSignUpMode) {
+                                            "سجّل بالحساب الإلكتروني أو برقم الهاتف وابدأ فترة تجريبية مجانية لمدة 3 أيام"
+                                        } else {
+                                            "ادخل بحسابك الإلكتروني أو رقم هاتفك — تبقى داخل التطبيق تلقائياً حتى تسجيل الخروج"
+                                        },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         textAlign = TextAlign.Center
                                     )
 
-                                    Spacer(Modifier.height(22.dp))
+                                    Spacer(Modifier.height(18.dp))
 
-                                    AuthFeedbackBanner(errorMessage = errorMessage, infoMessage = null)
-
-                                    // Primary Hero Action: Instant 1-Tap Google Sign-In
-                                    Button(
-                                        onClick = {
-                                            errorMessage = null
-                                            selectedAltMethod = 0
-                                            isSigningIn = true
-                                            AuthManager.onGoogleSignInClicked(
-                                                context = context,
-                                                credentialManager = credentialManager,
-                                                scope = scope,
-                                                onAuthSuccess = {
-                                                    isSigningIn = false
-                                                    onAuthSuccess()
-                                                },
-                                                onAuthError = { msg ->
-                                                    isSigningIn = false
-                                                    errorMessage = msg
-                                                },
-                                                onAuthCancelled = {
-                                                    isSigningIn = false
-                                                }
+                                    // Optional teacher display name on Sign Up
+                                    AnimatedVisibility(visible = isSignUpMode) {
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            OutlinedTextField(
+                                                value = signupTeacherName,
+                                                onValueChange = { signupTeacherName = it.take(100) },
+                                                label = { Text(stringResource(R.string.auth_signup_name_label)) },
+                                                placeholder = { Text(stringResource(R.string.auth_signup_name_placeholder)) },
+                                                leadingIcon = { Icon(Icons.Rounded.Badge, contentDescription = null) },
+                                                singleLine = true,
+                                                enabled = !isBusy,
+                                                shape = RoundedCornerShape(14.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("signup_teacher_name_input")
                                             )
-                                        },
-                                        enabled = !isBusy,
-                                        shape = RoundedCornerShape(18.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = EmeraldPrimary,
-                                            contentColor = Color.White
-                                        ),
-                                        elevation = ButtonDefaults.buttonElevation(
-                                            defaultElevation = 3.dp,
-                                            pressedElevation = 1.dp
-                                        ),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 58.dp)
-                                            .testTag("google_sign_in_button")
-                                    ) {
-                                        if (isSigningIn && selectedAltMethod == 0) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(22.dp),
-                                                color = Color.White,
-                                                strokeWidth = 2.5.dp
-                                            )
-                                            Spacer(Modifier.width(12.dp))
-                                            Text(
-                                                text = stringResource(R.string.auth_signing_in),
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        } else {
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = Color.White.copy(alpha = 0.16f),
-                                                modifier = Modifier.size(32.dp)
-                                            ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Login,
-                                                        contentDescription = null,
-                                                        tint = AmberGoldLight,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                }
-                                            }
-                                            Spacer(Modifier.width(12.dp))
-                                            Column(horizontalAlignment = Alignment.Start) {
-                                                Text(
-                                                    text = stringResource(R.string.auth_gmail_cta),
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                                Text(
-                                                    text = "دخول فوري وآمن بضغطة واحدة",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = Color.White.copy(alpha = 0.85f)
-                                                )
-                                            }
+                                            Spacer(Modifier.height(14.dp))
                                         }
                                     }
 
-                                    Spacer(Modifier.height(22.dp))
-
-                                    // Elegant Hairline Divider
+                                    // 2. Method Selector: الحساب الإلكتروني | الهاتف
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        HorizontalDivider(
-                                            modifier = Modifier.weight(1f),
-                                            color = MaterialTheme.colorScheme.outlineVariant
-                                        )
-                                        Text(
-                                            text = "أو باستخدام طريقة أخرى",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 12.dp)
-                                        )
-                                        HorizontalDivider(
-                                            modifier = Modifier.weight(1f),
-                                            color = MaterialTheme.colorScheme.outlineVariant
-                                        )
-                                    }
-
-                                    Spacer(Modifier.height(16.dp))
-
-                                    // Clean 2-Card Alternative Method Selector (Email | Phone)
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        AltMethodCard(
+                                        AuthMethodSelectorCard(
                                             icon = Icons.Rounded.Email,
                                             label = stringResource(R.string.auth_tab_email),
-                                            selected = selectedAltMethod == 1,
+                                            selected = authMethod == 0,
                                             enabled = !isBusy,
                                             onClick = {
+                                                authMethod = 0
                                                 errorMessage = null
-                                                selectedAltMethod = if (selectedAltMethod == 1) 0 else 1
                                             },
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .testTag("auth_tab_email")
                                         )
-                                        AltMethodCard(
+                                        AuthMethodSelectorCard(
                                             icon = Icons.Rounded.Phone,
                                             label = stringResource(R.string.auth_tab_phone),
-                                            selected = selectedAltMethod == 2,
+                                            selected = authMethod == 1,
                                             enabled = !isBusy,
                                             onClick = {
+                                                authMethod = 1
                                                 errorMessage = null
-                                                selectedAltMethod = if (selectedAltMethod == 2) 0 else 2
                                             },
                                             modifier = Modifier
                                                 .weight(1f)
@@ -399,81 +352,79 @@ fun AuthScreen(
                                         )
                                     }
 
-                                    // Smoothly Expandable Inline Form for Email or Phone
-                                    AnimatedVisibility(
-                                        visible = selectedAltMethod != 0,
-                                        enter = expandVertically(
-                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                                        ) + fadeIn(),
-                                        exit = shrinkVertically(
-                                            animationSpec = spring(stiffness = Spring.StiffnessMedium)
-                                        ) + fadeOut()
+                                    Spacer(Modifier.height(16.dp))
+
+                                    AuthFeedbackBanner(errorMessage = errorMessage, infoMessage = null)
+
+                                    // 3. Active Auth Method Panel
+                                    Surface(
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(20.dp),
-                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                            border = BorderStroke(
-                                                1.dp,
-                                                MaterialTheme.colorScheme.outlineVariant
-                                            ),
+                                        Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(top = 16.dp)
+                                                .padding(16.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
                                         ) {
-                                            Box(modifier = Modifier.padding(16.dp)) {
-                                                when (selectedAltMethod) {
-                                                    1 -> EmailLinkAuthForm(
-                                                        scope = scope,
-                                                        isBusy = isBusy,
-                                                        onBusyChange = { isSigningIn = it },
-                                                        onAuthSuccess = onAuthSuccess,
-                                                        onOpenForgotPassword = {
-                                                            resetErrorMessage = null
-                                                            resetSuccessMessage = null
-                                                            isResetPasswordMode = true
-                                                        }
-                                                    )
-                                                    2 -> PhoneOtpAuthForm(
-                                                        scope = scope,
-                                                        isBusy = isBusy,
-                                                        onBusyChange = { isSigningIn = it },
-                                                        onAuthSuccess = onAuthSuccess
-                                                    )
-                                                }
+                                            if (authMethod == 0) {
+                                                // Email Method: Email Verification Link Sign In / Sign Up
+                                                EmailLinkAuthForm(
+                                                    isSignUpMode = isSignUpMode,
+                                                    pendingTeacherName = signupTeacherName,
+                                                    scope = scope,
+                                                    isBusy = isBusy,
+                                                    onBusyChange = { isSigningIn = it },
+                                                    onAuthSuccess = onAuthSuccess,
+                                                    onOpenForgotPassword = {
+                                                        resetErrorMessage = null
+                                                        resetSuccessMessage = null
+                                                        isResetPasswordMode = true
+                                                    }
+                                                )
+                                            } else {
+                                                // Phone Method: SMS OTP Sign Up / Sign In
+                                                PhoneOtpAuthForm(
+                                                    isSignUpMode = isSignUpMode,
+                                                    pendingTeacherName = signupTeacherName,
+                                                    scope = scope,
+                                                    isBusy = isBusy,
+                                                    onBusyChange = { isSigningIn = it },
+                                                    onAuthSuccess = onAuthSuccess
+                                                )
                                             }
                                         }
                                     }
 
-                                    Spacer(Modifier.height(14.dp))
+                                    Spacer(Modifier.height(12.dp))
 
-                                    if (selectedAltMethod != 1) {
-                                        TextButton(
-                                            onClick = {
-                                                resetErrorMessage = null
-                                                resetSuccessMessage = null
-                                                isResetPasswordMode = true
+                                    // Quick toggle between Sign In and Sign Up
+                                    TextButton(
+                                        onClick = {
+                                            authMode = if (isSignUpMode) 0 else 1
+                                            errorMessage = null
+                                        },
+                                        enabled = !isBusy,
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("auth_switch_mode_button")
+                                    ) {
+                                        Text(
+                                            text = if (isSignUpMode) {
+                                                "لديك حساب بالفعل؟ تسجيل الدخول"
+                                            } else {
+                                                "ليس لديك حساب بعد؟ إنشاء حساب جديد"
                                             },
-                                            enabled = !isBusy,
-                                            modifier = Modifier
-                                                .heightIn(min = 48.dp)
-                                                .testTag("forgot_password_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.LockReset,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(
-                                                text = stringResource(R.string.auth_forgot_password),
-                                                style = MaterialTheme.typography.labelLarge
-                                            )
-                                        }
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold
+                                        )
                                     }
 
-                                    Spacer(Modifier.height(8.dp))
+                                    Spacer(Modifier.height(4.dp))
 
-                                    // Trust & Cloud Sync Footer
+                                    // Persistent Session & Cloud Sync Footer
                                     Surface(
                                         shape = RoundedCornerShape(14.dp),
                                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
@@ -510,6 +461,49 @@ fun AuthScreen(
 }
 
 @Composable
+private fun AuthTopModeTab(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) EmeraldPrimary else Color.Transparent,
+        shadowElevation = if (selected) 2.dp else 0.dp,
+        modifier = modifier.heightIn(min = 48.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) AmberGoldLight else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 private fun AuthHeroHeader() {
     Box(
         modifier = Modifier
@@ -524,7 +518,6 @@ private fun AuthHeroHeader() {
                 )
             )
             .drawBehind {
-                // Subtle geometric compass arcs & golden radial glow
                 val arcColor = Color(0xFFE7B64C).copy(alpha = 0.14f)
                 val gridColor = Color.White.copy(alpha = 0.06f)
                 drawCircle(
@@ -551,7 +544,6 @@ private fun AuthHeroHeader() {
                     center = Offset(size.width * 0.92f, size.height * 0.78f),
                     style = Stroke(width = 1.dp.toPx())
                 )
-                // Delicate coordinate dots
                 val step = 28.dp.toPx()
                 var x = step
                 while (x < size.width) {
@@ -564,7 +556,6 @@ private fun AuthHeroHeader() {
                 }
             }
     ) {
-        // Subtle editorial math studio artwork overlay
         Image(
             painter = painterResource(id = R.drawable.img_hero_math_studio_1795791917134),
             contentDescription = null,
@@ -577,10 +568,9 @@ private fun AuthHeroHeader() {
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 54.dp),
+                .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 50.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Golden Trial Pill
             Surface(
                 shape = RoundedCornerShape(50),
                 color = AmberGold.copy(alpha = 0.22f),
@@ -598,7 +588,7 @@ private fun AuthHeroHeader() {
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "7 أيام تجربة مجانية • التعليم المتوسط 1م–4م",
+                        text = "3 أيام تجربة مجانية • التعليم المتوسط 1م–4م",
                         style = MaterialTheme.typography.labelMedium,
                         color = AmberGoldLight,
                         fontWeight = FontWeight.Bold
@@ -606,15 +596,14 @@ private fun AuthHeroHeader() {
                 }
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
 
-            // Framed App Emblem
             Surface(
                 shape = CircleShape,
                 color = Color.White.copy(alpha = 0.1f),
                 border = BorderStroke(2.dp, AmberGoldLight.copy(alpha = 0.7f)),
                 shadowElevation = 6.dp,
-                modifier = Modifier.size(84.dp)
+                modifier = Modifier.size(76.dp)
             ) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(6.dp)) {
                     Image(
@@ -627,7 +616,7 @@ private fun AuthHeroHeader() {
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
 
             Text(
                 text = "OstoraDz",
@@ -645,15 +634,14 @@ private fun AuthHeroHeader() {
                 textAlign = TextAlign.Center
             )
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
 
-            // 3 Minimalist Glass Feature Pills
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
             ) {
                 HeroGlassPill(icon = Icons.Rounded.AutoAwesome, label = "مساعد ذكي")
-                HeroGlassPill(icon = Icons.Rounded.PictureAsPdf, label = "تصدير PDF")
+                HeroGlassPill(icon = Icons.Rounded.PictureAsPdf, label = "تصدير PDF و Word")
                 HeroGlassPill(icon = Icons.Rounded.CloudDone, label = "حفظ سحابي")
             }
         }
@@ -693,7 +681,7 @@ private fun HeroGlassPill(
 }
 
 @Composable
-private fun AltMethodCard(
+private fun AuthMethodSelectorCard(
     icon: ImageVector,
     label: String,
     selected: Boolean,
@@ -708,18 +696,18 @@ private fun AltMethodCard(
         color = if (selected) {
             MaterialTheme.colorScheme.primaryContainer
         } else {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
         },
         border = BorderStroke(
             width = if (selected) 1.5.dp else 1.dp,
             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
         ),
-        modifier = modifier.heightIn(min = 54.dp)
+        modifier = modifier.heightIn(min = 52.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
@@ -731,9 +719,9 @@ private fun AltMethodCard(
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(19.dp)
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(7.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.titleSmall,

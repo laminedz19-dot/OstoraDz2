@@ -39,7 +39,7 @@ class OstoraRepository(
 
     private fun requireUserId(): String =
         auth.currentUser?.uid
-            ?: throw IllegalStateException("يجب تسجيل الدخول بحساب Google أولاً.")
+            ?: throw IllegalStateException("يجب تسجيل الدخول أولاً.")
 
     private fun userDocRef(uid: String) = db.collection("users").document(uid)
 

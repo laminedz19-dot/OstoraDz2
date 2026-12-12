@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Article
 import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -101,10 +102,11 @@ fun PedagogicalHubScreen(
     onSaveGrade: (StudentGrade, () -> Unit) -> Unit,
     onDeleteGrade: (String) -> Unit,
     onImportGradesBatch: (List<StudentGrade>, () -> Unit) -> Unit = { _, _ -> },
+    onAutoFillObservations: (List<StudentGrade>) -> Unit = {},
     onGenerateRemediation: (String, MathLevel, AcademicTerm, List<StudentGrade>, String) -> Unit = { _, _, _, _, _ -> },
     onSaveTimetableSlot: (TimetableSlot, () -> Unit) -> Unit,
     onDeleteTimetableSlot: (String) -> Unit,
-    onLogSlotToDaily: (TimetableSlot) -> Unit,
+    onLogSlotToDaily: (TimetableSlot, String, String, String?) -> Unit,
     onSaveAttendance: (AttendanceRecord, () -> Unit) -> Unit = { _, _ -> },
     onDeleteAttendance: (String) -> Unit = {},
     onSyncAttendanceToGradebook: (AttendanceRecord) -> Unit = {},
@@ -126,7 +128,8 @@ fun PedagogicalHubScreen(
                     "دفتر التنقيط",
                     "جدول التوقيت",
                     "الغيابات والمشاركة",
-                    "قسم الترسيم"
+                    "قسم الترسيم",
+                    "أدوات القسم"
                 )
                 LazyRow(
                     modifier = Modifier
@@ -167,20 +170,24 @@ fun PedagogicalHubScreen(
                 )
                 2 -> GradebookTab(
                     grades = grades,
+                    attendanceRecords = attendanceRecords,
                     profile = profile,
                     aiState = aiState,
                     onSaveGrade = onSaveGrade,
                     onDeleteGrade = onDeleteGrade,
                     onImportGradesBatch = onImportGradesBatch,
+                    onAutoFillObservations = onAutoFillObservations,
                     onGenerateRemediation = onGenerateRemediation,
                     onMessage = onMessage
                 )
                 3 -> TimetableTab(
                     slots = timetableSlots,
                     notes = notes,
+                    profile = profile,
                     onSaveSlot = onSaveTimetableSlot,
                     onDeleteSlot = onDeleteTimetableSlot,
-                    onLogSlotToDaily = onLogSlotToDaily
+                    onLogSlotToDaily = onLogSlotToDaily,
+                    onMessage = onMessage
                 )
                 4 -> AttendanceTab(
                     records = attendanceRecords,
@@ -188,10 +195,16 @@ fun PedagogicalHubScreen(
                     onDeleteRecord = onDeleteAttendance,
                     onSyncToGradebook = onSyncAttendanceToGradebook
                 )
-                else -> TenurePrepTab(
+                5 -> TenurePrepTab(
                     profile = profile,
                     completedChecklist = profile?.tenureChecklist.orEmpty().toSet(),
                     onToggleItem = onToggleTenureItem,
+                    onMessage = onMessage
+                )
+                else -> ClassroomToolkitTab(
+                    attendanceRecords = attendanceRecords,
+                    grades = grades,
+                    onAwardParticipation = { updatedRec -> onSaveAttendance(updatedRec) {} },
                     onMessage = onMessage
                 )
             }
@@ -596,21 +609,42 @@ private fun TenurePrepTab(
                         trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f)
                     )
                     Spacer(Modifier.height(10.dp))
-                    FilledTonalButton(
-                        onClick = {
-                            PdfExportHelper.exportAndShareTenurePortfolioPdf(
-                                context = context,
-                                completedChecklist = completedChecklist,
-                                profile = profile
-                            ).onFailure { onMessage("تعذر تصدير ملف الترسيم: ${it.localizedMessage}") }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("export_tenure_pdf_btn")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("تصدير بطاقة جاهزية ملف الترسيم (PDF)")
+                        FilledTonalButton(
+                            onClick = {
+                                PdfExportHelper.exportAndShareTenurePortfolioPdf(
+                                    context = context,
+                                    completedChecklist = completedChecklist,
+                                    profile = profile
+                                ).onFailure { onMessage("تعذر تصدير ملف الترسيم: ${it.localizedMessage}") }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("export_tenure_pdf_btn")
+                        ) {
+                            Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("ملف الترسيم PDF", style = MaterialTheme.typography.labelMedium)
+                        }
+                        Button(
+                            onClick = {
+                                com.example.data.WordDocxExportHelper.exportAndShareTenurePortfolioDocx(
+                                    context = context,
+                                    completedChecklist = completedChecklist,
+                                    profile = profile
+                                ).onFailure { onMessage("تعذر تصدير ملف Word: ${it.localizedMessage}") }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("export_tenure_docx_btn")
+                        ) {
+                            Icon(Icons.Rounded.Article, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("عرض حال Word", style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                 }
             }
@@ -653,6 +687,10 @@ private fun TenurePrepTab(
                     }
                 }
             }
+        }
+
+        item {
+            TenureSimulatorCard()
         }
 
         item {

@@ -147,9 +147,41 @@ fun GeometrySketcherDialog(
                     spec = spec,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(210.dp)
+                        .height(220.dp)
                         .testTag("geometry_preview_canvas")
                 )
+
+                // Smart contextual presets for functions, polygons, and 3D solids
+                val presets: List<Pair<String, String>> = when (selectedType) {
+                    GeometryShapeType.LINEAR_AFFINE_FUNC -> listOf(
+                        "دالة خطية" to "f(x)=2x",
+                        "دالة تآلفية" to "f(x)=2x-1",
+                        "تقاطع دالتين" to "f(x)=2x-1,g(x)=-x+2",
+                        "دالة متناقصة" to "f(x)=-1.5x+3"
+                    )
+                    GeometryShapeType.REGULAR_POLYGON -> listOf(
+                        "مثلث متقايس" to "n=3,R=4cm",
+                        "مربع" to "n=4,R=4cm",
+                        "خماسي منتظم" to "n=5,R=4cm",
+                        "سداسي منتظم" to "n=6,R=4cm"
+                    )
+                    GeometryShapeType.PYRAMID_CONE -> listOf(
+                        "هرم منتظم" to "SO=8cm,AB=6cm,هرم",
+                        "مخروط دوران" to "SO=9cm,OA=4cm,مخروط"
+                    )
+                    else -> emptyList()
+                }
+                if (presets.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        presets.forEach { (title, presetDims) ->
+                            FilterChip(
+                                selected = dims == presetDims,
+                                onClick = { dims = presetDims },
+                                label = { Text(title, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+                }
 
                 OutlinedTextField(
                     value = labels,
@@ -159,10 +191,16 @@ fun GeometrySketcherDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                val dimsLabel = when (selectedType) {
+                    GeometryShapeType.LINEAR_AFFINE_FUNC -> "عبارة الدالة أو الدالتين (مثلاً: f(x)=2x-1,g(x)=-x+2)"
+                    GeometryShapeType.REGULAR_POLYGON -> "عدد الأضلاع والمعطيات (مثلاً: n=6,R=4cm)"
+                    GeometryShapeType.PYRAMID_CONE -> "الأبعاد ونوع المجسم (اكتب «هرم» أو «مخروط»)"
+                    else -> "الأطوال والمعطيات (مثلاً: AB=6cm,BC=8cm)"
+                }
                 OutlinedTextField(
                     value = dims,
                     onValueChange = { dims = it },
-                    label = { Text("الأطوال والمعطيات (مثلاً: AB=6cm,BC=8cm)") },
+                    label = { Text(dimsLabel) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

@@ -50,6 +50,24 @@ enum class GeometryShapeType(
         arabicLabel = "متوازيان وقاطع (زوايا)",
         defaultLabels = "d1,d2,Δ,A,B",
         defaultDims = "(d1)//(d2),α=55°"
+    ),
+    LINEAR_AFFINE_FUNC(
+        code = "FUNC_GRAPH",
+        arabicLabel = "تمثيل دالة خطية / تآلفية",
+        defaultLabels = "O,I,J,(d1),(d2)",
+        defaultDims = "f(x)=2x-1,g(x)=-x+2"
+    ),
+    REGULAR_POLYGON(
+        code = "REG_POLY",
+        arabicLabel = "مضلع منتظم (مربع/سداسي)",
+        defaultLabels = "O,A,B,C,D,E,F",
+        defaultDims = "n=6,R=4cm"
+    ),
+    PYRAMID_CONE(
+        code = "SOLID_3D",
+        arabicLabel = "مجسم فضائي (هرم / مخروط)",
+        defaultLabels = "S,O,A,B,C,D",
+        defaultDims = "SO=8cm,AB=6cm,هرم"
     );
 
     companion object {
@@ -181,6 +199,15 @@ object GeometryFigureRenderer {
             )
             GeometryShapeType.PARALLEL_TRANSVERSAL -> drawParallelTransversal(
                 canvas, spec, width, height, strokePaint, accentStrokePaint, dotPaint, labelPaint, dimPaint
+            )
+            GeometryShapeType.LINEAR_AFFINE_FUNC -> drawLinearAffineFunction(
+                canvas, spec, width, height, gridPaint, strokePaint, accentStrokePaint, dashedPaint, dotPaint, labelPaint, dimPaint
+            )
+            GeometryShapeType.REGULAR_POLYGON -> drawRegularPolygon(
+                canvas, spec, width, height, strokePaint, accentStrokePaint, dashedPaint, dotPaint, labelPaint, dimPaint
+            )
+            GeometryShapeType.PYRAMID_CONE -> drawPyramidOrCone(
+                canvas, spec, width, height, strokePaint, accentStrokePaint, dashedPaint, dotPaint, labelPaint, dimPaint
             )
         }
 
@@ -494,6 +521,321 @@ object GeometryFigureRenderer {
         val footerDim = listOf(spec.dimAt(0), spec.dimAt(1)).filter { it.isNotBlank() }.joinToString("  •  ")
         if (footerDim.isNotBlank()) {
             canvas.drawText(footerDim, w * 0.50f, h * 0.94f, dim)
+        }
+    }
+
+    private data class AffineEquation(val label: String, val a: Float, val b: Float)
+
+    private fun parseAffineEquation(raw: String, fallbackLabel: String): AffineEquation? {
+        val cleaned = raw.replace(" ", "").replace("×", "").replace("*", "")
+        if (cleaned.isBlank()) return null
+        val parts = cleaned.split("=")
+        val expr = (if (parts.size >= 2) parts.last() else parts.first())
+            .replace("X", "x")
+            .replace("−", "-")
+        val eqLabel = if (parts.size >= 2) raw.trim() else "$fallbackLabel=$expr"
+        if (expr.isBlank()) return null
+
+        val xIndex = expr.indexOf('x')
+        if (xIndex == -1) {
+            val bVal = parseFractionOrFloat(expr) ?: return null
+            return AffineEquation(eqLabel, 0f, bVal)
+        }
+        val aStr = expr.substring(0, xIndex)
+        val aVal = when (aStr) {
+            "", "+" -> 1f
+            "-" -> -1f
+            else -> parseFractionOrFloat(aStr) ?: return null
+        }
+        val bStr = expr.substring(xIndex + 1)
+        val bVal = if (bStr.isBlank()) 0f else parseFractionOrFloat(bStr) ?: 0f
+        return AffineEquation(eqLabel, aVal, bVal)
+    }
+
+    private fun parseFractionOrFloat(raw: String): Float? {
+        val normalized = raw.replace(',', '.').trim()
+        if (normalized.contains('/')) {
+            val segs = normalized.split('/')
+            val num = segs.getOrNull(0)?.toFloatOrNull() ?: return null
+            val den = segs.getOrNull(1)?.toFloatOrNull()?.takeIf { it != 0f } ?: return null
+            return num / den
+        }
+        return normalized.toFloatOrNull()
+    }
+
+    private fun drawLinearAffineFunction(
+        canvas: Canvas,
+        spec: GeometryFigureSpec,
+        w: Float,
+        h: Float,
+        grid: Paint,
+        stroke: Paint,
+        accent: Paint,
+        dashed: Paint,
+        dot: Paint,
+        label: Paint,
+        dim: Paint
+    ) {
+        val leftBound = w * 0.10f
+        val rightBound = w * 0.90f
+        val topBound = h * 0.10f
+        val bottomBound = h * 0.84f
+        val ox = (leftBound + rightBound) / 2f
+        val oy = (topBound + bottomBound) / 2f
+        val rangeUnits = 5
+        val step = minOf((rightBound - leftBound) / (rangeUnits * 2f), (bottomBound - topBound) / (rangeUnits * 2f))
+
+        fun toScreenX(x: Float) = ox + x * step
+        fun toScreenY(y: Float) = oy - y * step
+
+        val tickLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#546E64")
+            textSize = (h * 0.055f).coerceIn(8f, 13f)
+            textAlign = Paint.Align.CENTER
+        }
+
+        for (i in -rangeUnits..rangeUnits) {
+            val gx = toScreenX(i.toFloat())
+            val gy = toScreenY(i.toFloat())
+            if (gx in leftBound..rightBound) {
+                canvas.drawLine(gx, topBound, gx, bottomBound, grid)
+                if (i != 0 && i % 2 == 0) {
+                    canvas.drawText(i.toString(), gx, oy + tickLabelPaint.textSize + 3f, tickLabelPaint)
+                }
+            }
+            if (gy in topBound..bottomBound) {
+                canvas.drawLine(leftBound, gy, rightBound, gy, grid)
+                if (i != 0 && i % 2 == 0) {
+                    canvas.drawText(i.toString(), ox - 11f, gy + 4f, tickLabelPaint)
+                }
+            }
+        }
+
+        // X & Y axes
+        canvas.drawLine(leftBound, oy, rightBound, oy, stroke)
+        canvas.drawLine(ox, bottomBound, ox, topBound, stroke)
+        canvas.drawLine(rightBound - 6f, oy - 4f, rightBound, oy, stroke)
+        canvas.drawLine(rightBound - 6f, oy + 4f, rightBound, oy, stroke)
+        canvas.drawLine(ox - 4f, topBound + 6f, ox, topBound, stroke)
+        canvas.drawLine(ox + 4f, topBound + 6f, ox, topBound, stroke)
+
+        canvas.drawCircle(ox, oy, 2.8f, dot)
+        canvas.drawText(spec.labelAt(0, "O"), ox - 9f, oy + 13f, label)
+        canvas.drawText(spec.labelAt(1, "I"), toScreenX(1f), oy + 14f, label)
+        canvas.drawText(spec.labelAt(2, "J"), ox - 11f, toScreenY(1f) + 4f, label)
+
+        val rawParts = spec.dims.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val eqs = rawParts.mapIndexedNotNull { idx, raw ->
+            parseAffineEquation(raw, if (idx == 0) "f(x)" else "g(x)")
+        }.ifEmpty {
+            listOf(AffineEquation("f(x)=2x-1", 2f, -1f))
+        }.take(2)
+
+        val secondLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#1565C0")
+            style = Paint.Style.STROKE
+            strokeWidth = 2.4f
+            strokeCap = Paint.Cap.ROUND
+        }
+
+        canvas.save()
+        canvas.clipRect(leftBound, topBound, rightBound, bottomBound)
+
+        eqs.forEachIndexed { idx, eq ->
+            val paint = if (idx == 0) accent else secondLinePaint
+            val xMin = -rangeUnits.toFloat() - 0.5f
+            val xMax = rangeUnits.toFloat() + 0.5f
+            val y1 = eq.a * xMin + eq.b
+            val y2 = eq.a * xMax + eq.b
+            canvas.drawLine(toScreenX(xMin), toScreenY(y1), toScreenX(xMax), toScreenY(y2), paint)
+
+            if (spec.showMarkings) {
+                // Y-intercept point (0, b)
+                if (eq.b in (-rangeUnits.toFloat())..(rangeUnits.toFloat())) {
+                    canvas.drawCircle(toScreenX(0f), toScreenY(eq.b), 3.8f, dot)
+                }
+                // Secondary integer point (1, a+b)
+                val yAt1 = eq.a + eq.b
+                if (yAt1 in (-rangeUnits.toFloat())..(rangeUnits.toFloat())) {
+                    canvas.drawCircle(toScreenX(1f), toScreenY(yAt1), 3.4f, dot)
+                }
+            }
+        }
+
+        // Mark intersection of 2 lines if non-parallel and inside viewport
+        if (eqs.size == 2 && spec.showMarkings) {
+            val e1 = eqs[0]
+            val e2 = eqs[1]
+            val denom = e1.a - e2.a
+            if (kotlin.math.abs(denom) > 0.001f) {
+                val ix = (e2.b - e1.b) / denom
+                val iy = e1.a * ix + e1.b
+                if (ix in (-rangeUnits.toFloat())..(rangeUnits.toFloat()) &&
+                    iy in (-rangeUnits.toFloat())..(rangeUnits.toFloat())
+                ) {
+                    val sx = toScreenX(ix)
+                    val sy = toScreenY(iy)
+                    canvas.drawLine(sx, oy, sx, sy, dashed)
+                    canvas.drawLine(ox, sy, sx, sy, dashed)
+                    canvas.drawCircle(sx, sy, 4.5f, dot)
+                }
+            }
+        }
+        canvas.restore()
+
+        val legend = eqs.mapIndexed { idx, eq ->
+            val tag = spec.labelAt(3 + idx, "(d${idx + 1})")
+            "$tag: ${eq.label}"
+        }.joinToString("   •   ")
+        canvas.drawText(legend, w * 0.50f, h * 0.94f, dim)
+    }
+
+    private fun drawRegularPolygon(
+        canvas: Canvas,
+        spec: GeometryFigureSpec,
+        w: Float,
+        h: Float,
+        stroke: Paint,
+        accent: Paint,
+        dashed: Paint,
+        dot: Paint,
+        label: Paint,
+        dim: Paint
+    ) {
+        val nMatch = Regex("n\\s*=\\s*(\\d+)").find(spec.dims)
+        val sides = (nMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 6).coerceIn(3, 8)
+        val cx = w * 0.50f
+        val cy = h * 0.48f
+        val r = minOf(w, h) * 0.34f
+
+        if (spec.showMarkings) {
+            canvas.drawCircle(cx, cy, r, dashed)
+        }
+
+        val vertices = (0 until sides).map { i ->
+            val angle = Math.toRadians(-90.0 + i * (360.0 / sides))
+            (cx + (r * cos(angle)).toFloat()) to (cy + (r * sin(angle)).toFloat())
+        }
+
+        val path = Path().apply {
+            vertices.forEachIndexed { idx, (vx, vy) ->
+                if (idx == 0) moveTo(vx, vy) else lineTo(vx, vy)
+            }
+            close()
+        }
+        canvas.drawPath(path, stroke)
+
+        if (spec.showMarkings) {
+            // Draw center O and two central radii forming the central angle
+            canvas.drawCircle(cx, cy, 3.4f, dot)
+            canvas.drawText(spec.labelAt(0, "O"), cx, cy + 16f, label)
+            canvas.drawLine(cx, cy, vertices[0].first, vertices[0].second, accent)
+            canvas.drawLine(cx, cy, vertices[1].first, vertices[1].second, accent)
+        }
+
+        val defaultLetters = listOf("A", "B", "C", "D", "E", "F", "G", "H")
+        vertices.forEachIndexed { idx, (vx, vy) ->
+            canvas.drawCircle(vx, vy, 3.6f, dot)
+            val dx = vx - cx
+            val dy = vy - cy
+            val len = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(1f)
+            val lx = vx + (dx / len) * 15f
+            val ly = vy + (dy / len) * 15f + 4f
+            canvas.drawText(spec.labelAt(idx + 1, defaultLetters[idx]), lx, ly, label)
+        }
+
+        val centralAngle = 360 / sides
+        val footer = listOf(spec.dims.takeIf { it.isNotBlank() }, "الزاوية المركزية = $centralAngle°")
+            .filterNotNull()
+            .joinToString("  •  ")
+        canvas.drawText(footer, w * 0.50f, h * 0.94f, dim)
+    }
+
+    private fun drawPyramidOrCone(
+        canvas: Canvas,
+        spec: GeometryFigureSpec,
+        w: Float,
+        h: Float,
+        stroke: Paint,
+        accent: Paint,
+        dashed: Paint,
+        dot: Paint,
+        label: Paint,
+        dim: Paint
+    ) {
+        val isCone = spec.dims.contains("مخروط") || spec.dims.contains("cone", ignoreCase = true)
+        val sx = w * 0.50f
+        val sy = h * 0.14f
+        val ox = w * 0.50f
+        val oy = h * 0.72f
+
+        if (isCone) {
+            val rx = w * 0.25f
+            val ry = h * 0.11f
+            // Front visible arc + dashed back arc
+            val oval = android.graphics.RectF(ox - rx, oy - ry, ox + rx, oy + ry)
+            canvas.drawArc(oval, 0f, 180f, false, stroke)
+            canvas.drawArc(oval, 180f, 180f, false, dashed)
+            // Slant edges
+            canvas.drawLine(sx, sy, ox - rx, oy, stroke)
+            canvas.drawLine(sx, sy, ox + rx, oy, stroke)
+            if (spec.showMarkings) {
+                canvas.drawLine(sx, sy, ox, oy, dashed)
+                canvas.drawLine(ox, oy, ox + rx, oy, accent)
+                val sq = 10f
+                canvas.drawLine(ox, oy - sq, ox + sq, oy - sq, accent)
+                canvas.drawLine(ox + sq, oy - sq, ox + sq, oy, accent)
+            }
+            listOf(sx to sy, ox to oy, (ox + rx) to oy).forEach { (px, py) ->
+                canvas.drawCircle(px, py, 3.5f, dot)
+            }
+            canvas.drawText(spec.labelAt(0, "S"), sx, sy - 6f, label)
+            canvas.drawText(spec.labelAt(1, "O"), ox - 12f, oy + 6f, label)
+            canvas.drawText(spec.labelAt(2, "A"), ox + rx + 14f, oy + 5f, label)
+        } else {
+            // Square-base regular pyramid SABCD
+            val ax = w * 0.24f
+            val ay = h * 0.78f
+            val bx = w * 0.66f
+            val by = h * 0.78f
+            val cx = w * 0.78f
+            val cy = h * 0.63f
+            val dx = w * 0.36f
+            val dy = h * 0.63f
+            val centerX = (ax + cx) / 2f
+            val centerY = (ay + cy) / 2f
+
+            // Visible edges
+            canvas.drawLine(ax, ay, bx, by, stroke)
+            canvas.drawLine(bx, by, cx, cy, stroke)
+            canvas.drawLine(sx, sy, ax, ay, stroke)
+            canvas.drawLine(sx, sy, bx, by, stroke)
+            canvas.drawLine(sx, sy, cx, cy, stroke)
+            // Hidden edges
+            canvas.drawLine(ax, ay, dx, dy, dashed)
+            canvas.drawLine(dx, dy, cx, cy, dashed)
+            canvas.drawLine(sx, sy, dx, dy, dashed)
+
+            if (spec.showMarkings) {
+                canvas.drawLine(sx, sy, centerX, centerY, accent)
+                canvas.drawCircle(centerX, centerY, 3.2f, dot)
+                val sq = 9f
+                canvas.drawLine(centerX, centerY - sq, centerX + sq, centerY - sq, accent)
+                canvas.drawLine(centerX + sq, centerY - sq, centerX + sq, centerY, accent)
+                canvas.drawText(spec.labelAt(1, "O"), centerX - 12f, centerY + 12f, label)
+            }
+            listOf(sx to sy, ax to ay, bx to by, cx to cy, dx to dy).forEach { (px, py) ->
+                canvas.drawCircle(px, py, 3.5f, dot)
+            }
+            canvas.drawText(spec.labelAt(0, "S"), sx, sy - 6f, label)
+            canvas.drawText(spec.labelAt(2, "A"), ax - 12f, ay + 12f, label)
+            canvas.drawText(spec.labelAt(3, "B"), bx + 12f, by + 12f, label)
+            canvas.drawText(spec.labelAt(4, "C"), cx + 14f, cy + 4f, label)
+            canvas.drawText(spec.labelAt(5, "D"), dx - 14f, dy - 2f, label)
+        }
+
+        if (spec.dims.isNotBlank()) {
+            canvas.drawText(spec.dims, w * 0.50f, h * 0.94f, dim)
         }
     }
 }
