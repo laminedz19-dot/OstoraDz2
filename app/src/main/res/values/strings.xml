@@ -1,59 +1,11 @@
 <resources>
     <string name="app_name">OstoraDz</string>
     <string name="app_tagline">منصة أستاذ الرياضيات في التعليم المتوسط بالجزائر</string>
-    <string name="auth_title">تسجيل الدخول والتسجيل</string>
-    <string name="auth_subtitle">سجّل الدخول أو أنشئ حساباً جديداً بالحساب الإلكتروني أو برقم الهاتف</string>
+    <string name="auth_title">تسجيل الدخول السريع</string>
+    <string name="auth_subtitle">ادخل بحسابك على Google للبدء بفترة تجريبية مجانية لمدة 3 أيام والوصول إلى مذكراتك وفروضك</string>
+    <string name="auth_sign_in_google">المتابعة بحساب Google</string>
     <string name="auth_signing_in">جاري تسجيل الدخول…</string>
-    <string name="auth_signing_up">جاري إنشاء الحساب…</string>
     <string name="auth_sync_note">جلسة دائمة وآمنة — تبقى داخل التطبيق وتُحفظ مذكراتك سحابياً حتى تسجيل الخروج</string>
-    <string name="auth_forgot_password">نسيت كلمة المرور؟</string>
-    <string name="auth_reset_title">استعادة كلمة المرور</string>
-    <string name="auth_reset_subtitle">أدخل حسابك الإلكتروني وسنرسل لك رابطاً لإعادة تعيين كلمة المرور</string>
-    <string name="auth_reset_email_label">الحساب الإلكتروني</string>
-    <string name="auth_reset_email_placeholder">teacher@example.com</string>
-    <string name="auth_reset_send">إرسال رابط إعادة التعيين</string>
-    <string name="auth_reset_sending">جاري الإرسال…</string>
-    <string name="auth_reset_back">العودة إلى تسجيل الدخول</string>
-    <string name="auth_reset_invalid_email">يرجى إدخال عنوان حساب إلكتروني صحيح.</string>
-    <string name="auth_reset_success">إذا كان الحساب الإلكتروني مسجلاً لدينا، فقد تم إرسال رابط إعادة تعيين كلمة المرور إليه. يرجى التحقق من بريدك الوارد.</string>
-    <string name="auth_reset_too_many_requests">تم تجاوز عدد المحاولات المسموح به. يرجى الانتظار قليلاً ثم المحاولة مجدداً.</string>
-    <string name="auth_reset_network_error">تعذر الاتصال بالشبكة. يرجى التحقق من الإنترنت والمحاولة مجدداً.</string>
-    <string name="auth_reset_generic_error">تعذر إرسال رابط إعادة التعيين حالياً. يرجى المحاولة لاحقاً.</string>
-
-    <string name="auth_mode_login">تسجيل الدخول</string>
-    <string name="auth_mode_signup">التسجيل</string>
-    <string name="auth_signup_name_label">الاسم الكامل للأستاذ(ة) (اختياري)</string>
-    <string name="auth_signup_name_placeholder">مثلاً: الأستاذ محمد أمين</string>
-    <string name="auth_tab_email">الحساب الإلكتروني</string>
-    <string name="auth_tab_phone">الهاتف</string>
-
-    <string name="auth_email_helper">أدخل حسابك الإلكتروني لتسجيل الدخول السريع عبر رابط تحقق آمن</string>
-    <string name="auth_email_signup_helper">أدخل حسابك الإلكتروني لإنشاء حساب جديد عبر رابط تحقق آمن</string>
-    <string name="auth_email_send_link">إرسال رابط الدخول للحساب الإلكتروني</string>
-    <string name="auth_email_signup_send_link">إرسال رابط التسجيل للحساب الإلكتروني</string>
-    <string name="auth_email_link_sent">تم إرسال رابط التحقق إلى حسابك الإلكتروني. انسخ الرابط من البريد والصقه أدناه للإكمال.</string>
-    <string name="auth_email_link_label">رابط التحقق المستلم في الحساب الإلكتروني</string>
-    <string name="auth_email_link_placeholder">https://...</string>
-    <string name="auth_email_complete">تأكيد الدخول بالرابط</string>
-    <string name="auth_email_signup_complete">تأكيد إنشاء الحساب بالرابط</string>
-    <string name="auth_email_have_link">لدي رابط التحقق بالفعل</string>
-    <string name="auth_email_invalid_link">الرابط المُدخل غير صالح أو منتهي الصلاحية.</string>
-    <string name="auth_email_provider_disabled">الدخول برابط الحساب الإلكتروني غير مفعّل بعد في لوحة تحكم Firebase. يرجى تفعيل خيار Email link من Firebase Console.</string>
-
-    <string name="auth_phone_helper">أدخل رقم هاتفك (مثال: 0550123456 أو +213550123456) لتسجيل الدخول برمز SMS</string>
-    <string name="auth_phone_signup_helper">أدخل رقم هاتفك (مثال: 0550123456 أو +213550123456) لإنشاء حساب جديد برمز SMS</string>
-    <string name="auth_phone_label">رقم الهاتف</string>
-    <string name="auth_phone_placeholder">0550 12 34 56</string>
-    <string name="auth_phone_send_code">إرسال رمز التحقق (SMS)</string>
-    <string name="auth_phone_code_sent">تم إرسال رمز مكوّن من 6 أرقام إلى هاتفك.</string>
-    <string name="auth_phone_otp_label">رمز التحقق (6 أرقام)</string>
-    <string name="auth_phone_otp_placeholder">123456</string>
-    <string name="auth_phone_verify_code">تأكيد الرمز وتسجيل الدخول</string>
-    <string name="auth_phone_signup_verify_code">تأكيد الرمز وإنشاء الحساب</string>
-    <string name="auth_phone_change_number">تغيير رقم الهاتف</string>
-    <string name="auth_phone_invalid">يرجى إدخال رقم هاتف جزائري صحيح (05/06/07) أو دولي يبدأ بـ +.</string>
-    <string name="auth_phone_invalid_otp">يرجى إدخال رمز التحقق المكوّن من 6 أرقام.</string>
-    <string name="auth_phone_provider_disabled">المصادقة برقم الهاتف غير مفعّلة بعد في لوحة تحكم Firebase. يرجى تفعيل Phone Authentication من Firebase Console.</string>
 
     <string name="nav_home">الرئيسية</string>
     <string name="nav_notes">المذكرات</string>

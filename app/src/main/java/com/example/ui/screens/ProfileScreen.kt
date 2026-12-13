@@ -297,17 +297,19 @@ fun ProfileScreen(
                     AccountDetailRow(
                         icon = Icons.Rounded.Email,
                         label = "الحساب الإلكتروني",
-                        value = userEmail?.takeIf { it.isNotBlank() } ?: "غير مرتبط"
+                        value = userEmail?.takeIf { it.isNotBlank() } ?: "غير متوفر"
                     )
-                    AccountDetailRow(
-                        icon = Icons.Rounded.Phone,
-                        label = "رقم الهاتف",
-                        value = userPhone?.takeIf { it.isNotBlank() } ?: "غير مرتبط"
-                    )
+                    if (!userPhone.isNullOrBlank()) {
+                        AccountDetailRow(
+                            icon = Icons.Rounded.Phone,
+                            label = "رقم الهاتف",
+                            value = userPhone
+                        )
+                    }
                     AccountDetailRow(
                         icon = Icons.Rounded.VerifiedUser,
                         label = "طريقة التسجيل والدخول",
-                        value = connectedProviders.ifEmpty { listOf("حساب OstoraDz") }.joinToString(" • ")
+                        value = connectedProviders.ifEmpty { listOf("حساب Google") }.joinToString(" • ")
                     )
                     AccountDetailRow(
                         icon = Icons.Rounded.EventAvailable,

@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -156,14 +157,7 @@ private fun AuthenticatedOstoraShell(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val effectiveDisplayName = remember(currentUserId, userDisplayName) {
-        val pendingName = AuthManager.consumePendingTeacherName(context)
-        when {
-            pendingName.isNotBlank() -> pendingName
-            userDisplayName.isNotBlank() -> userDisplayName
-            else -> ""
-        }
-    }
+    val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val viewModel: OstoraViewModel = viewModel(
         key = currentUserId,
@@ -177,7 +171,7 @@ private fun AuthenticatedOstoraShell(
                 OstoraViewModel(
                     repository = OstoraRepository(db),
                     currentUserId = currentUserId,
-                    defaultDisplayName = effectiveDisplayName
+                    defaultDisplayName = userDisplayName
                 )
             }
         }
@@ -463,7 +457,7 @@ private fun AuthenticatedOstoraShell(
                                     viewModel.saveProfileHeader(name, wilaya, school, year, levels)
                                 },
                                 onSignOut = {
-                                    AuthManager.signOut(context, scope)
+                                    AuthManager.signOut(context, credentialManager, scope)
                                 }
                             )
                         }
