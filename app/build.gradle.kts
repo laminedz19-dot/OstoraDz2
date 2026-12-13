@@ -8,6 +8,10 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+val recaptchaSiteKey = providers.gradleProperty("RECAPTCHA_SITE_KEY")
+  .orElse(providers.environmentVariable("RECAPTCHA_SITE_KEY"))
+  .getOrElse("")
+
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
@@ -18,6 +22,8 @@ android {
     targetSdk = 36
     versionCode = 1
     versionName = "1.0"
+
+    resValue("string", "recaptcha_site_key", recaptchaSiteKey)
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -62,6 +68,7 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+    resValues = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {

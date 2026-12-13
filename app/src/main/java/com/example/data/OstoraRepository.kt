@@ -34,7 +34,7 @@ class OstoraRepository(
 
     fun isCurrentUserAdmin(): Boolean {
         val user = auth.currentUser ?: return false
-        return user.email.equals(ADMIN_EMAIL, ignoreCase = true) && user.isEmailVerified
+        return user.email == ADMIN_EMAIL && user.isEmailVerified
     }
 
     private fun requireUserId(): String =
@@ -411,27 +411,26 @@ class OstoraRepository(
             val newReqStatus = if (approve) PaymentRequestStatus.APPROVED.code else PaymentRequestStatus.REJECTED.code
             val cleanAdminNote = adminNote.trim().take(300)
 
-            db.collection("subscription_requests").document(request.id)
-                .update(
-                    mapOf(
-                        "status" to newReqStatus,
-                        "adminNote" to cleanAdminNote,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-                .await()
-
+            val batch = db.batch()
+            val requestRef = db.collection("subscription_requests").document(request.id)
             val targetProfileRef = userDocRef(request.userId)
-            val targetSnap = targetProfileRef.get().await()
-            if (targetSnap.exists()) {
-                targetProfileRef.update(
-                    mapOf(
-                        "subscriptionStatus" to if (approve) SubscriptionStatus.ACTIVE.code else SubscriptionStatus.FREE.code,
-                        "subscriptionPlan" to if (approve) request.planId else SubscriptionPlan.NONE.code,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            }
+            batch.update(
+                requestRef,
+                mapOf(
+                    "status" to newReqStatus,
+                    "adminNote" to cleanAdminNote,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.update(
+                targetProfileRef,
+                mapOf(
+                    "subscriptionStatus" to if (approve) SubscriptionStatus.ACTIVE.code else SubscriptionStatus.FREE.code,
+                    "subscriptionPlan" to if (approve) request.planId else SubscriptionPlan.NONE.code,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1296,5 +1295,4 @@ class OstoraRepository(
         }
     }
 }
-
 

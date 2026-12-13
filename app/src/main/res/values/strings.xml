@@ -2,7 +2,7 @@
     <string name="app_name">OstoraDz</string>
     <string name="app_tagline">منصة أستاذ الرياضيات في التعليم المتوسط بالجزائر</string>
     <string name="auth_title">تسجيل الدخول السريع</string>
-    <string name="auth_subtitle">ادخل بحسابك على Google للبدء بفترة تجريبية مجانية لمدة 3 أيام والوصول إلى مذكراتك وفروضك</string>
+    <string name="auth_subtitle">ادخل بحسابك على Google للبدء بفترة تجريبية مجانية لمدة 7 أيام والوصول إلى مذكراتك وفروضك</string>
     <string name="auth_sign_in_google">المتابعة بحساب Google</string>
     <string name="auth_signing_in">جاري تسجيل الدخول…</string>
     <string name="auth_sync_note">جلسة دائمة وآمنة — تبقى داخل التطبيق وتُحفظ مذكراتك سحابياً حتى تسجيل الخروج</string>

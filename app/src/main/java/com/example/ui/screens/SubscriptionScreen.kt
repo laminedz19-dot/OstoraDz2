@@ -685,7 +685,7 @@ private fun MembershipStatusHeroCard(
                             text = when {
                                 isAdmin -> "حساب مشرف المنصة (Pro دائم)"
                                 isActiveTrial -> "فترة تجريبية مجانية • متبقي $trialDaysLeft أيام"
-                                status == SubscriptionStatus.TRIAL -> "انتهت الفترة التجريبية (3 أيام)"
+                                status == SubscriptionStatus.TRIAL -> "انتهت الفترة التجريبية (7 أيام)"
                                 else -> status.arabicLabel
                             },
                             style = MaterialTheme.typography.titleLarge,

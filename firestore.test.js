@@ -3,6 +3,7 @@ const {
   assertFails,
   assertSucceeds,
 } = require("@firebase/rules-unit-testing");
+const assert = require("node:assert/strict");
 const { test, before, after, beforeEach } = require("node:test");
 const fs = require("node:fs");
 
@@ -434,6 +435,8 @@ test("ActivationCodes & TRIAL: new TRIAL succeeds, atomic code redemption succee
   // Verified admin creates activation code & lists codes
   await assertSucceeds(verifiedAdminDb.collection("activation_codes").doc(codeId).set(codeDoc));
   await assertSucceeds(verifiedAdminDb.collection("activation_codes").get());
+  const missingCode = await aliceDb.collection("activation_codes").doc("OST-ANN-UNKNOWN").get();
+  assert.equal(missingCode.exists, false);
 
   // Alice trying to activate profile WITHOUT redeeming code atomically must FAIL
   await assertFails(
@@ -479,6 +482,10 @@ test("ActivationCodes & TRIAL: new TRIAL succeeds, atomic code redemption succee
   });
   await assertSucceeds(goodBatch.commit());
 
+  // A redeemed voucher must not disclose its redeemer details to another teacher.
+  await assertSucceeds(aliceDb.collection("activation_codes").doc(codeId).get());
+  await assertFails(bobDb.collection("activation_codes").doc(codeId).get());
+
   // Bob attempting to reuse the already-redeemed code MUST FAIL
   const reuseBatch = bobDb.batch();
   reuseBatch.update(bobDb.collection("activation_codes").doc(codeId), {
@@ -496,6 +503,3 @@ test("ActivationCodes & TRIAL: new TRIAL succeeds, atomic code redemption succee
   });
   await assertFails(reuseBatch.commit());
 });
-
-
-

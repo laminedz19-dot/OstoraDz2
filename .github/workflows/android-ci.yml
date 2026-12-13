@@ -1,4 +1,4 @@
-name: Android CI & Debug APK
+name: Android CI & Firestore Rules
 
 on:
   push:
@@ -15,10 +15,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-and-test:
-    name: Build Debug APK & Run Unit Tests
+  firestore-rules:
+    name: Test Firestore Security Rules
     runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: Set up Java for the Firestore emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install test dependencies
+        run: npm ci
+
+      - name: Run Firestore rules tests in the emulator
+        run: npm run test:firestore:emulator
+
+  android-debug:
+    name: Build Debug APK & Run Android Unit Tests
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -32,7 +56,32 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Restore debug keystore
+      - name: Restore Firebase Android configuration
+        id: firebase-config
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::GOOGLE_SERVICES_JSON_BASE64 is not configured; Android tests will run, but no debug APK will be built."
+            exit 0
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+          python3 - <<'PY'
+          import json
+          with open('app/google-services.json', encoding='utf-8') as f:
+              config = json.load(f)
+          expected = 'com.aistudio.ostoradz.kmpqrz'
+          packages = [
+              client.get('client_info', {}).get('android_client_info', {}).get('package_name')
+              for client in config.get('client', [])
+          ]
+          if expected not in packages:
+              raise SystemExit(f'google-services.json must contain the Android package {expected!r}')
+          PY
+          echo "available=true" >> "$GITHUB_OUTPUT"
+
+      - name: Restore or generate debug keystore
         run: |
           if [ -f debug.keystore.base64 ]; then
             base64 --decode debug.keystore.base64 > debug.keystore
@@ -52,13 +101,15 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x ./gradlew
 
-      - name: Run unit tests
+      - name: Run Android unit tests
         run: ./gradlew :app:testDebugUnitTest --stacktrace
 
       - name: Build Debug APK
+        if: steps.firebase-config.outputs.available == 'true'
         run: ./gradlew :app:assembleDebug --stacktrace
 
       - name: Upload Debug APK artifact
+        if: steps.firebase-config.outputs.available == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: OstoraDz-debug-apk

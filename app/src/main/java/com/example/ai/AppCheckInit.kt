@@ -58,13 +58,16 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                     )
                     Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
                 } else {
-                    Log.e(TAG, "recaptcha_site_key resource string is blank.")
+                    throw IllegalStateException("recaptcha_site_key string resource is blank.")
                 }
             } else {
-                Log.e(TAG, "recaptcha_site_key string resource not found in package.")
+                throw IllegalStateException("recaptcha_site_key string resource not found in package.")
             }
         }
     } catch (e: Exception) {
         Log.e(TAG, "Failed to initialize Firebase App Check", e)
+        if (!BuildConfig.DEBUG) {
+            throw IllegalStateException("Firebase App Check must be configured for release builds.", e)
+        }
     }
 }

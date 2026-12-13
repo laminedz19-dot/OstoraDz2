@@ -373,7 +373,7 @@ private fun AuthHeroHeader() {
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "3 أيام تجربة مجانية • التعليم المتوسط 1م–4م",
+                        text = "7 أيام تجربة مجانية • التعليم المتوسط 1م–4م",
                         style = MaterialTheme.typography.labelMedium,
                         color = AmberGoldLight,
                         fontWeight = FontWeight.Bold

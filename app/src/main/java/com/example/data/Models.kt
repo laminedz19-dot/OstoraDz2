@@ -183,11 +183,11 @@ data class TeacherProfile(
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     companion object {
-        const val TRIAL_DAYS: Int = 3
+        const val TRIAL_DAYS: Int = 7
         private const val DAY_MILLIS: Long = 24L * 60L * 60L * 1000L
     }
 
-    /** Remaining days in the automatic 3-day free trial computed from immutable server createdAt. */
+    /** Remaining days in the automatic 7-day free trial computed from immutable server createdAt. */
     fun trialDaysRemaining(nowMillis: Long = System.currentTimeMillis()): Int {
         val startMillis = createdAt?.toDate()?.time ?: return TRIAL_DAYS
         val elapsed = (nowMillis - startMillis).coerceAtLeast(0L)
@@ -408,5 +408,4 @@ data class AttendanceRecord(
         return kotlin.math.round(raw * 2.0) / 2.0
     }
 }
-
 
