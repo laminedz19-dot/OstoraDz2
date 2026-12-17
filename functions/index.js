@@ -280,7 +280,7 @@ exports.createActivationCode = onCall(CALL_OPTIONS, async (request) => {
   const note = stringValue(request.data && request.data.note || "", "note", 200);
   const prefix = planId === "TERM" ? "OST-TRM" : planId === "ANNUAL" ? "OST-ANN" : "OST-TNR";
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const chars = Array.from({ length: 8 }, () => alphabet[crypto.randomInt(alphabet.length)]).join("");
+  const chars = Array.from({ length: 10 }, () => alphabet[crypto.randomInt(alphabet.length)]).join("");
   const code = `${prefix}-${chars}`;
   const codeRef = db.collection("activation_codes").doc(code);
   await db.runTransaction(async (tx) => {
