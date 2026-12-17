@@ -9,7 +9,6 @@ import com.example.data.ExerciseItem
 import com.example.data.LessonNote
 import com.example.data.MathLevel
 import com.example.data.NoteTemplateStyle
-import com.example.data.StudentGrade
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -222,14 +221,14 @@ class PedagogicalAiService {
             return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Primary AI model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+            Log.w(TAG, "Primary AI model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back (${e::class.simpleName})")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (!isTransientAiFailure(e)) {
                 throw e
             }
-            Log.w(TAG, "Primary AI model hit transient error; falling back", e)
+            Log.w(TAG, "Primary AI model hit transient error; falling back (${e::class.simpleName})")
         }
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
     }
@@ -365,25 +364,18 @@ class PedagogicalAiService {
     }
 
     suspend fun generateRemediationWorksheet(
-        classLabel: String,
         level: MathLevel,
         term: AcademicTerm,
-        strugglingStudents: List<StudentGrade>,
         focusTopics: String,
-        teacherName: String,
-        schoolName: String,
         onProgressChars: (Int) -> Unit = {}
     ): AssessmentDoc {
-        val studentsSummary = strugglingStudents.take(15).joinToString("، ") { g ->
-            val avg = String.format(java.util.Locale.US, "%.2f", g.computeTermAverage())
-            "${g.studentName} (المعدل $avg، فرض ${g.testScore}، اختبار ${g.examScore})"
-        }
+        // Student names, identifiers, individual marks, aggregate scores, class,
+        // teacher and school details are intentionally not sent to the AI provider.
         val prompt = """
             أنشئ بطاقة معالجة بيداغوجية وتمارين دعم مستهدفة في مادة الرياضيات للتعليم المتوسط بالجزائر:
-            - المستوى: ${level.arabicLabel} (${level.code}) — القسم: $classLabel
+            - المستوى: ${level.arabicLabel} (${level.code})
             - الفصل: ${term.arabicLabel}
-            - الأستاذ المعدّ: $teacherName (${schoolName.ifBlank { "متوسطة" }})
-            - التلاميذ المعنيون بالمعالجة (أقل من 10/20): $studentsSummary
+            - وجّه البطاقة إلى مجموعة تحتاج إلى دعم، دون إدراج أو تحليل بيانات أي تلميذ بعينه.
             - الصعوبات والمحاور المطلوب معالجتها: ${focusTopics.ifBlank { "المفاهيم الأساسية والعمليات الحسابية والبرهان الهندسي لهذا الفصل" }}
             - البنية المطلوبة:
               * التمرين 1 (تشخيص وتذكير بالقاعدة الأساسية — 4 نقاط)
@@ -432,7 +424,7 @@ class PedagogicalAiService {
         }
         val sumPoints = parsedExercises.sumOf { it.points }.coerceIn(1L, 40L)
         return AssessmentDoc(
-            title = json.optString("title", "بطاقة معالجة بيداغوجية — $classLabel").take(160),
+            title = json.optString("title", "بطاقة معالجة بيداغوجية — ${level.shortLabel}").take(160),
             docType = AssessmentType.SUPPORT_SERIES.code,
             level = level.code,
             term = term.code,

@@ -161,13 +161,13 @@ object AuthManager {
                     onAuthError("نوع بيانات الاعتماد غير متوقع.")
                 }
             } catch (e: GetCredentialCancellationException) {
-                Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+                Log.w(TAG, "Google Sign-In flow cancelled or dismissed")
                 onAuthCancelled()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Google Sign-In failed: ${e.javaClass.simpleName}")
-                onAuthError(e.localizedMessage ?: "تعذر تسجيل الدخول، يرجى المحاولة مجدداً.")
+                onAuthError("تعذر تسجيل الدخول، يرجى المحاولة مجدداً.")
             }
         }
     }
@@ -184,7 +184,7 @@ object AuthManager {
                 try {
                     credentialManager.clearCredentialState(ClearCredentialStateRequest())
                 } catch (e: Exception) {
-                    Log.w(TAG, "Failed to clear credential state: ${e.message}")
+                    Log.w(TAG, "Failed to clear credential state (${e::class.simpleName})")
                 } finally {
                     Firebase.auth.signOut()
                     onSignOutComplete()

@@ -25,6 +25,7 @@ import com.example.data.StudentGrade
 import com.example.data.SubscriptionPlan
 import com.example.data.SubscriptionRequest
 import com.example.data.TeacherProfile
+import com.example.data.userSafeErrorMessage
 import com.example.data.TimetableSlot
 import com.example.data.toLessonNote
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -64,7 +65,8 @@ class OstoraViewModel(
     private val aiService: PedagogicalAiService = PedagogicalAiService()
 ) : ViewModel() {
 
-    val isAdmin: Boolean = repository.isCurrentUserAdmin()
+    private val _isAdmin = MutableStateFlow(false)
+    val isAdmin: StateFlow<Boolean> = _isAdmin.asStateFlow()
 
     private val _feedbackMessage = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val feedbackMessage: SharedFlow<String> = _feedbackMessage.asSharedFlow()
@@ -83,8 +85,8 @@ class OstoraViewModel(
                 .firstOrNull()
             if (firestoreError == null && error is CancellationException) throw error
             val root = firestoreError ?: error
-            Log.w(TAG, "Error observing profile", root)
-            emit(UiState.Error(root.message ?: "تعذر تحميل ملف الأستاذ"))
+            Log.w(TAG, "Error observing profile (${root::class.simpleName})")
+            emit(UiState.Error(userSafeErrorMessage(root, "تعذر تحميل ملف الأستاذ. تحقق من الاتصال ثم أعد المحاولة.")))
         }
         .stateIn(
             scope = viewModelScope,
@@ -100,8 +102,8 @@ class OstoraViewModel(
                 .firstOrNull()
             if (firestoreError == null && error is CancellationException) throw error
             val root = firestoreError ?: error
-            Log.w(TAG, "Error observing lesson notes", root)
-            emit(UiState.Error(root.message ?: "تعذر تحميل المذكرات"))
+            Log.w(TAG, "Error observing lesson notes (${root::class.simpleName})")
+            emit(UiState.Error(userSafeErrorMessage(root, "تعذر تحميل المذكرات. تحقق من الاتصال ثم أعد المحاولة.")))
         }
         .stateIn(
             scope = viewModelScope,
@@ -117,8 +119,8 @@ class OstoraViewModel(
                 .firstOrNull()
             if (firestoreError == null && error is CancellationException) throw error
             val root = firestoreError ?: error
-            Log.w(TAG, "Error observing assessments", root)
-            emit(UiState.Error(root.message ?: "تعذر تحميل الفروض والاختبارات"))
+            Log.w(TAG, "Error observing assessments (${root::class.simpleName})")
+            emit(UiState.Error(userSafeErrorMessage(root, "تعذر تحميل الفروض والاختبارات. تحقق من الاتصال ثم أعد المحاولة.")))
         }
         .stateIn(
             scope = viewModelScope,
@@ -134,8 +136,8 @@ class OstoraViewModel(
                 .firstOrNull()
             if (firestoreError == null && error is CancellationException) throw error
             val root = firestoreError ?: error
-            Log.w(TAG, "Error observing pedagogical logs", root)
-            emit(UiState.Error(root.message ?: "تعذر تحميل دفتر النصوص"))
+            Log.w(TAG, "Error observing pedagogical logs (${root::class.simpleName})")
+            emit(UiState.Error(userSafeErrorMessage(root, "تعذر تحميل دفتر النصوص. تحقق من الاتصال ثم أعد المحاولة.")))
         }
         .stateIn(
             scope = viewModelScope,
@@ -151,8 +153,8 @@ class OstoraViewModel(
                 .firstOrNull()
             if (firestoreError == null && error is CancellationException) throw error
             val root = firestoreError ?: error
-            Log.w(TAG, "Error observing student grades", root)
-            emit(UiState.Error(root.message ?: "تعذر تحميل دفتر التنقيط"))
+            Log.w(TAG, "Error observing student grades (${root::class.simpleName})")
+            emit(UiState.Error(userSafeErrorMessage(root, "تعذر تحميل دفتر التنقيط. تحقق من الاتصال ثم أعد المحاولة.")))
         }
         .stateIn(
             scope = viewModelScope,
@@ -168,8 +170,8 @@ class OstoraViewModel(
                 .firstOrNull()
             if (firestoreError == null && error is CancellationException) throw error
             val root = firestoreError ?: error
-            Log.w(TAG, "Error observing timetable slots", root)
-            emit(UiState.Error(root.message ?: "تعذر تحميل جدول التوقيت"))
+            Log.w(TAG, "Error observing timetable slots (${root::class.simpleName})")
+            emit(UiState.Error(userSafeErrorMessage(root, "تعذر تحميل جدول التوقيت. تحقق من الاتصال ثم أعد المحاولة.")))
         }
         .stateIn(
             scope = viewModelScope,
@@ -185,8 +187,8 @@ class OstoraViewModel(
                 .firstOrNull()
             if (firestoreError == null && error is CancellationException) throw error
             val root = firestoreError ?: error
-            Log.w(TAG, "Error observing attendance records", root)
-            emit(UiState.Error(root.message ?: "تعذر تحميل دفتر الغيابات"))
+            Log.w(TAG, "Error observing attendance records (${root::class.simpleName})")
+            emit(UiState.Error(userSafeErrorMessage(root, "تعذر تحميل دفتر الغيابات. تحقق من الاتصال ثم أعد المحاولة.")))
         }
         .stateIn(
             scope = viewModelScope,
@@ -202,7 +204,7 @@ class OstoraViewModel(
                 .firstOrNull()
             if (firestoreError == null && error is CancellationException) throw error
             val root = firestoreError ?: error
-            Log.w(TAG, "Error observing payment config", root)
+            Log.w(TAG, "Error observing payment config (${root::class.simpleName})")
             emit(UiState.Success(PaymentConfig()))
         }
         .stateIn(
@@ -220,8 +222,8 @@ class OstoraViewModel(
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
                 val root = firestoreError ?: error
-                Log.w(TAG, "Error observing user subscription requests", root)
-                emit(UiState.Error(root.message ?: "تعذر تحميل طلبات الاشتراك"))
+                Log.w(TAG, "Error observing user subscription requests (${root::class.simpleName})")
+                emit(UiState.Error(userSafeErrorMessage(root, "تعذر تحميل طلبات الاشتراك. تحقق من الاتصال ثم أعد المحاولة.")))
             }
             .stateIn(
                 scope = viewModelScope,
@@ -238,8 +240,8 @@ class OstoraViewModel(
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
                 val root = firestoreError ?: error
-                Log.w(TAG, "Error observing admin subscription requests", root)
-                emit(UiState.Error(root.message ?: "تعذر تحميل طلبات الاشتراكات"))
+                Log.w(TAG, "Error observing admin subscription requests (${root::class.simpleName})")
+                emit(UiState.Error(userSafeErrorMessage(root, "تعذر تحميل طلبات الاشتراكات. تحقق من الاتصال ثم أعد المحاولة.")))
             }
             .stateIn(
                 scope = viewModelScope,
@@ -256,8 +258,8 @@ class OstoraViewModel(
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
                 val root = firestoreError ?: error
-                Log.w(TAG, "Error observing activation codes", root)
-                emit(UiState.Error(root.message ?: "تعذر تحميل رموز التفعيل"))
+                Log.w(TAG, "Error observing activation codes (${root::class.simpleName})")
+                emit(UiState.Error(userSafeErrorMessage(root, "تعذر تحميل رموز التفعيل. تحقق من الاتصال ثم أعد المحاولة.")))
             }
             .stateIn(
                 scope = viewModelScope,
@@ -267,7 +269,20 @@ class OstoraViewModel(
 
     init {
         viewModelScope.launch {
+            try {
+                _isAdmin.value = repository.isCurrentUserAdmin()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to read administrator claim (${e::class.simpleName})")
+                _isAdmin.value = false
+            }
+        }
+        viewModelScope.launch {
             repository.ensureProfileInitialized(defaultDisplayName)
+                .onFailure {
+                    _feedbackMessage.tryEmit("تعذر مزامنة ملف الحساب. تحقق من الاتصال ثم أعد المحاولة.")
+                }
         }
     }
 
@@ -297,6 +312,7 @@ class OstoraViewModel(
         viewModelScope.launch {
             _aiState.value = AiGenerationState.Loading(0)
             try {
+                repository.requireServerProAccess()
                 val note = aiService.generateLessonNote(
                     level = level,
                     term = term,
@@ -313,14 +329,14 @@ class OstoraViewModel(
                 _feedbackMessage.tryEmit("تم توليد المذكرة بالذكاء الاصطناعي باسم ($teacherName)")
                 onGenerated(note)
             } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "AI lesson note generation timed out", e)
+                Log.e(TAG, "AI lesson note generation timed out (${e::class.simpleName})")
                 _aiState.value = AiGenerationState.Error("انتهت مهلة التوليد. يرجى التحقق من الاتصال والمحاولة مجدداً.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "AI lesson note generation failed", e)
+                Log.e(TAG, "AI lesson note generation failed (${e::class.simpleName})")
                 _aiState.value = AiGenerationState.Error(
-                    e.localizedMessage ?: "تعذر توليد المذكرة بالذكاء الاصطناعي حالياً."
+                    userSafeErrorMessage(e, "تعذر توليد المذكرة بالذكاء الاصطناعي حالياً.")
                 )
             }
         }
@@ -340,6 +356,7 @@ class OstoraViewModel(
         viewModelScope.launch {
             _aiState.value = AiGenerationState.Loading(0)
             try {
+                repository.requireServerProAccess()
                 val doc = aiService.generateAssessment(
                     level = level,
                     term = term,
@@ -355,14 +372,14 @@ class OstoraViewModel(
                 _feedbackMessage.tryEmit("تم توليد ${docType.arabicLabel} مع التصحيح النموذجي باسم ($teacherName)")
                 onGenerated(doc)
             } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "AI assessment generation timed out", e)
+                Log.e(TAG, "AI assessment generation timed out (${e::class.simpleName})")
                 _aiState.value = AiGenerationState.Error("انتهت مهلة التوليد. يرجى المحاولة مجدداً.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "AI assessment generation failed", e)
+                Log.e(TAG, "AI assessment generation failed (${e::class.simpleName})")
                 _aiState.value = AiGenerationState.Error(
-                    e.localizedMessage ?: "تعذر توليد الموضوع بالذكاء الاصطناعي حالياً."
+                    userSafeErrorMessage(e, "تعذر توليد الموضوع بالذكاء الاصطناعي حالياً.")
                 )
             }
         }
@@ -440,7 +457,7 @@ class OstoraViewModel(
                     if (!markResourceKey.isNullOrBlank()) {
                         val currentProfile = (profileState.value as? UiState.Success)?.data
                         if (currentProfile != null && markResourceKey !in currentProfile.completedResources) {
-                            repository.updateCompletedResources(currentProfile.completedResources + markResourceKey)
+                            repository.setCompletedResource(markResourceKey, completed = true)
                         }
                         _feedbackMessage.tryEmit("تم ترحيل حصة ${slot.classGroup} إلى دفتر النصوص وتحديث التدرج السنوي ✓")
                     } else {
@@ -481,39 +498,31 @@ class OstoraViewModel(
         classLabel: String,
         level: MathLevel,
         term: AcademicTerm,
-        strugglingStudents: List<StudentGrade>,
         focusTopics: String,
         onGenerated: (AssessmentDoc) -> Unit
     ) {
-        val profile = (profileState.value as? UiState.Success)?.data
-        val teacherName = profile?.fullName?.ifBlank { "أستاذ الرياضيات" } ?: "أستاذ الرياضيات"
-        val schoolName = profile?.schoolName.orEmpty()
-
         viewModelScope.launch {
             _aiState.value = AiGenerationState.Loading(0)
             try {
+                repository.requireServerProAccess()
                 val doc = aiService.generateRemediationWorksheet(
-                    classLabel = classLabel,
                     level = level,
                     term = term,
-                    strugglingStudents = strugglingStudents,
                     focusTopics = focusTopics,
-                    teacherName = teacherName,
-                    schoolName = schoolName,
                     onProgressChars = { count -> _aiState.value = AiGenerationState.Loading(count) }
                 )
                 _aiState.value = AiGenerationState.Idle
                 _feedbackMessage.tryEmit("تم توليد بطاقة المعالجة البيداغوجية لقسم $classLabel بنجاح")
                 onGenerated(doc)
             } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "AI remediation generation timed out", e)
+                Log.e(TAG, "AI remediation generation timed out (${e::class.simpleName})")
                 _aiState.value = AiGenerationState.Error("انتهت مهلة توليد بطاقة المعالجة، يرجى إعادة المحاولة.")
                 _feedbackMessage.tryEmit("انتهت مهلة توليد بطاقة المعالجة، يرجى إعادة المحاولة.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "AI remediation generation failed", e)
-                val msg = e.localizedMessage ?: "تعذر توليد بطاقة المعالجة حالياً."
+                Log.e(TAG, "AI remediation generation failed (${e::class.simpleName})")
+                val msg = userSafeErrorMessage(e, "تعذر توليد بطاقة المعالجة حالياً.")
                 _aiState.value = AiGenerationState.Error(msg)
                 _feedbackMessage.tryEmit(msg)
             }
@@ -529,6 +538,7 @@ class OstoraViewModel(
             _scannedResult.value = null
             _aiState.value = AiGenerationState.Loading(0)
             try {
+                repository.requireServerProAccess()
                 val result = aiService.scanExerciseFromBitmap(
                     bitmap = bitmap,
                     mode = mode,
@@ -539,14 +549,14 @@ class OstoraViewModel(
                 _scannedResult.value = result
                 _feedbackMessage.tryEmit("تم تحليل الصورة بالذكاء الاصطناعي بنجاح")
             } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "AI exercise scan timed out", e)
+                Log.e(TAG, "AI exercise scan timed out (${e::class.simpleName})")
                 _aiState.value = AiGenerationState.Error("انتهت مهلة قراءة الصورة. تأكد من الاتصال وأعد المحاولة.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "AI exercise scan failed", e)
+                Log.e(TAG, "AI exercise scan failed (${e::class.simpleName})")
                 _aiState.value = AiGenerationState.Error(
-                    e.localizedMessage ?: "تعذر تحليل الصورة بالذكاء الاصطناعي حالياً."
+                    userSafeErrorMessage(e, "تعذر تحليل الصورة بالذكاء الاصطناعي حالياً.")
                 )
             }
         }
@@ -620,7 +630,7 @@ class OstoraViewModel(
                     onSuccess()
                 }
                 .onFailure {
-                    _feedbackMessage.tryEmit(it.message ?: "تعذر استيراد ملف النقاط")
+                    _feedbackMessage.tryEmit("${it.message ?: "تعذر استيراد ملف النقاط"}. أعد المحاولة عند استقرار الاتصال؛ السجلات المطابقة تُحدّث بمعرّفات ثابتة فلا تتكرر.")
                 }
         }
     }
@@ -734,6 +744,32 @@ class OstoraViewModel(
         }
     }
 
+    fun exportMyData(onReady: (String) -> Unit) {
+        viewModelScope.launch {
+            repository.exportMyDataJson()
+                .onSuccess { json ->
+                    _feedbackMessage.tryEmit("اكتمل التصدير من الخادم؛ اختر مكاناً آمناً لحفظ الملف.")
+                    onReady(json)
+                }
+                .onFailure { error ->
+                    _feedbackMessage.tryEmit(error.message ?: "تعذر تصدير بيانات الحساب")
+                }
+        }
+    }
+
+    fun deleteMyAccount(onDeleted: () -> Unit) {
+        viewModelScope.launch {
+            repository.deleteMyAccount()
+                .onSuccess {
+                    _feedbackMessage.tryEmit("اكتمل حذف الحساب وبيانات الخادم.")
+                    onDeleted()
+                }
+                .onFailure { error ->
+                    _feedbackMessage.tryEmit(error.message ?: "تعذر حذف الحساب")
+                }
+        }
+    }
+
     fun saveProfileHeader(
         fullName: String,
         wilaya: String,
@@ -756,13 +792,9 @@ class OstoraViewModel(
 
     fun toggleCurriculumResource(resourceKey: String) {
         val currentProfile = (profileState.value as? UiState.Success)?.data ?: return
-        val updated = if (resourceKey in currentProfile.completedResources) {
-            currentProfile.completedResources - resourceKey
-        } else {
-            currentProfile.completedResources + resourceKey
-        }
+        val currentlyCompleted = resourceKey in currentProfile.completedResources
         viewModelScope.launch {
-            repository.updateCompletedResources(updated)
+            repository.setCompletedResource(resourceKey, completed = !currentlyCompleted)
                 .onFailure {
                     _feedbackMessage.tryEmit("تعذر تحديث التدرج السنوي")
                 }
@@ -771,13 +803,9 @@ class OstoraViewModel(
 
     fun toggleTenureChecklistItem(itemKey: String) {
         val currentProfile = (profileState.value as? UiState.Success)?.data ?: return
-        val updated = if (itemKey in currentProfile.tenureChecklist) {
-            currentProfile.tenureChecklist - itemKey
-        } else {
-            currentProfile.tenureChecklist + itemKey
-        }
+        val currentlyChecked = itemKey in currentProfile.tenureChecklist
         viewModelScope.launch {
-            repository.updateTenureChecklist(updated)
+            repository.setTenureChecklistItem(itemKey, checked = !currentlyChecked)
                 .onFailure {
                     _feedbackMessage.tryEmit("تعذر تحديث قائمة الترسيم")
                 }
@@ -886,4 +914,3 @@ class OstoraViewModel(
         const val STOP_TIMEOUT_MILLIS = 5000L
     }
 }
-

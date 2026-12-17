@@ -179,6 +179,8 @@ data class TeacherProfile(
     val subscriptionStatus: String = SubscriptionStatus.TRIAL.code,
     val subscriptionPlan: String = SubscriptionPlan.NONE.code,
     val activatedCode: String = "",
+    val trialEndsAt: Timestamp? = null,
+    val proExpiresAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -187,11 +189,12 @@ data class TeacherProfile(
         private const val DAY_MILLIS: Long = 24L * 60L * 60L * 1000L
     }
 
-    /** Remaining days in the automatic 7-day free trial computed from immutable server createdAt. */
+    /** UI estimate only; Firestore rules use the server-authored trialEndsAt timestamp. */
     fun trialDaysRemaining(nowMillis: Long = System.currentTimeMillis()): Int {
-        val startMillis = createdAt?.toDate()?.time ?: return TRIAL_DAYS
-        val elapsed = (nowMillis - startMillis).coerceAtLeast(0L)
-        val remaining = TRIAL_DAYS * DAY_MILLIS - elapsed
+        val endMillis = trialEndsAt?.toDate()?.time
+            ?: createdAt?.toDate()?.time?.plus(TRIAL_DAYS * DAY_MILLIS)
+            ?: return 0
+        val remaining = endMillis - nowMillis
         if (remaining <= 0L) return 0
         return kotlin.math.ceil(remaining.toDouble() / DAY_MILLIS.toDouble())
             .toInt()
@@ -199,12 +202,13 @@ data class TeacherProfile(
     }
 
     fun isTrialActive(nowMillis: Long = System.currentTimeMillis()): Boolean =
-        (subscriptionStatus == SubscriptionStatus.TRIAL.code ||
-            subscriptionStatus == SubscriptionStatus.PENDING.code) &&
-            trialDaysRemaining(nowMillis) > 0
+        trialDaysRemaining(nowMillis) > 0
 
+    /** Client-side display hint only. Server rules remain authoritative for paid cloud writes. */
     fun hasProAccess(isAdmin: Boolean, nowMillis: Long = System.currentTimeMillis()): Boolean =
-        isAdmin || subscriptionStatus == SubscriptionStatus.ACTIVE.code || isTrialActive(nowMillis)
+        isAdmin || isTrialActive(nowMillis) ||
+            (subscriptionStatus == SubscriptionStatus.ACTIVE.code &&
+                (proExpiresAt?.toDate()?.time ?: 0L) > nowMillis)
 }
 
 @Keep
@@ -408,4 +412,3 @@ data class AttendanceRecord(
         return kotlin.math.round(raw * 2.0) / 2.0
     }
 }
-

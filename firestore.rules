@@ -14,13 +14,26 @@ service cloud.firestore {
     }
 
     function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
+      return isSignedIn() && request.auth.uid == userId &&
+        exists(/databases/$(database)/documents/users/$(userId)) &&
+        !('deletionRequestedAt' in get(/databases/$(database)/documents/users/$(userId)).data);
     }
 
     function isAdmin() {
-      return isSignedIn() && (
-        request.auth.token.email == 'laminedz.19@gmail.com' &&
-        request.auth.token.email_verified == true
+      return isSignedIn() && request.auth.token.admin == true;
+    }
+
+    // Entitlement timestamps are written only by trusted Cloud Functions.
+    function hasProAccess(userId) {
+      return isOwner(userId) && (
+        isAdmin() ||
+        (exists(/databases/$(database)/documents/users/$(userId)) && (
+          (get(/databases/$(database)/documents/users/$(userId)).data.trialEndsAt is timestamp &&
+           get(/databases/$(database)/documents/users/$(userId)).data.trialEndsAt > request.time) ||
+          (get(/databases/$(database)/documents/users/$(userId)).data.subscriptionStatus == 'ACTIVE' &&
+           get(/databases/$(database)/documents/users/$(userId)).data.proExpiresAt is timestamp &&
+           get(/databases/$(database)/documents/users/$(userId)).data.proExpiresAt > request.time)
+        ))
       );
     }
 
@@ -97,6 +110,8 @@ service cloud.firestore {
              (!('subscriptionStatus' in data) || (data.subscriptionStatus is string && isValidSubscriptionStatus(data.subscriptionStatus))) &&
              (!('subscriptionPlan' in data) || (data.subscriptionPlan is string && isValidSubscriptionPlan(data.subscriptionPlan))) &&
              (!('activatedCode' in data) || (data.activatedCode is string && data.activatedCode.size() <= 40)) &&
+             (!('trialEndsAt' in data) || data.trialEndsAt is timestamp) &&
+             (!('proExpiresAt' in data) || data.proExpiresAt == null || data.proExpiresAt is timestamp) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -255,84 +270,28 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
-    // User profile & nested pedagogical collections
+    // User profile; creation and entitlement changes are performed by trusted Functions only.
     match /users/{userId} {
-      allow get: if (isOwner(userId) || isAdmin()) && isValidId(userId);
+      allow get: if isOwner(userId) && isValidId(userId);
       allow list: if false;
+      allow create, delete: if false;
 
-      allow create: if isOwner(userId) &&
-                       isValidId(userId) &&
-                       incoming().userId == request.auth.uid &&
-                       incoming().keys().hasAll([
-                         'userId', 'fullName', 'wilaya', 'schoolName', 'academicYear',
-                         'taughtLevels', 'completedResources', 'tenureChecklist',
-                         'subscriptionStatus', 'subscriptionPlan', 'createdAt', 'updatedAt'
-                       ]) &&
-                       incoming().keys().hasOnly([
-                         'userId', 'fullName', 'wilaya', 'schoolName', 'academicYear',
-                         'taughtLevels', 'completedResources', 'tenureChecklist',
-                         'subscriptionStatus', 'subscriptionPlan', 'createdAt', 'updatedAt'
-                       ]) &&
-                       incoming().subscriptionStatus in ['FREE', 'TRIAL'] &&
-                       incoming().subscriptionPlan == 'NONE' &&
-                       isValidTeacherProfile(incoming(), userId);
-
-      allow update: if isSignedIn() &&
+      allow update: if isOwner(userId) &&
                        isValidId(userId) &&
                        isValidTeacherProfile(incoming(), userId) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       (
-                         // Admin action: approve/revoke teacher subscription status
-                         (isAdmin() &&
-                           incoming().diff(existing()).affectedKeys().hasOnly([
-                             'subscriptionStatus', 'subscriptionPlan', 'updatedAt'
-                           ])) ||
-                         // Owner action 1: update teacher header info (cannot touch subscription fields)
-                         (isOwner(userId) &&
-                           incoming().diff(existing()).affectedKeys().hasOnly([
-                             'fullName', 'wilaya', 'schoolName', 'academicYear', 'taughtLevels', 'updatedAt'
-                           ])) ||
-                         // Owner action 2: update annual curriculum progression
-                         (isOwner(userId) &&
-                           incoming().diff(existing()).affectedKeys().hasOnly([
-                             'completedResources', 'updatedAt'
-                           ])) ||
-                         // Owner action 3: update tenure prep checklist
-                         (isOwner(userId) &&
-                           incoming().diff(existing()).affectedKeys().hasOnly([
-                             'tenureChecklist', 'updatedAt'
-                           ])) ||
-                         // Owner action 4: mark status PENDING when submitting payment (NEVER ACTIVE)
-                         (isOwner(userId) &&
-                           incoming().subscriptionStatus == 'PENDING' &&
-                           incoming().diff(existing()).affectedKeys().hasOnly([
-                             'subscriptionStatus', 'subscriptionPlan', 'updatedAt'
-                           ])) ||
-                         // Owner action 5: zero-trust instant activation ONLY via atomic redemption of an unredeemed admin code
-                         (isOwner(userId) &&
-                           incoming().subscriptionStatus == 'ACTIVE' &&
-                           'activatedCode' in incoming() &&
-                           incoming().activatedCode is string &&
-                           isValidId(incoming().activatedCode) &&
-                           incoming().diff(existing()).affectedKeys().hasOnly([
-                             'subscriptionStatus', 'subscriptionPlan', 'activatedCode', 'updatedAt'
-                           ]) &&
-                           exists(/databases/$(database)/documents/activation_codes/$(incoming().activatedCode)) &&
-                           get(/databases/$(database)/documents/activation_codes/$(incoming().activatedCode)).data.redeemed == false &&
-                           getAfter(/databases/$(database)/documents/activation_codes/$(incoming().activatedCode)).data.redeemed == true &&
-                           getAfter(/databases/$(database)/documents/activation_codes/$(incoming().activatedCode)).data.redeemedByUid == request.auth.uid &&
-                           incoming().subscriptionPlan == get(/databases/$(database)/documents/activation_codes/$(incoming().activatedCode)).data.planId)
-                       );
-
-      allow delete: if isOwner(userId) && isValidId(userId);
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'fullName', 'wilaya', 'schoolName', 'academicYear', 'taughtLevels',
+                         'completedResources', 'tenureChecklist', 'updatedAt'
+                       ]);
 
       // Subcollection: Lesson Notes (مذكرات بيداغوجية)
       match /lesson_notes/{noteId} {
         allow get: if isOwner(userId) && isValidId(noteId);
         allow list: if isOwner(userId);
 
-        allow create: if isOwner(userId) &&
+        allow create: if hasProAccess(userId) &&
                          isValidId(noteId) &&
                          incoming().keys().hasAll([
                            'userId', 'level', 'term', 'domain', 'sequenceTitle', 'resourceTitle',
@@ -348,7 +307,7 @@ service cloud.firestore {
                          ]) &&
                          isValidLessonNote(incoming(), userId);
 
-        allow update: if isOwner(userId) &&
+        allow update: if hasProAccess(userId) &&
                          isValidId(noteId) &&
                          isValidLessonNote(incoming(), userId) &&
                          incoming().userId == existing().userId &&
@@ -368,7 +327,7 @@ service cloud.firestore {
         allow get: if isOwner(userId) && isValidId(assessmentId);
         allow list: if isOwner(userId);
 
-        allow create: if isOwner(userId) &&
+        allow create: if hasProAccess(userId) &&
                          isValidId(assessmentId) &&
                          incoming().keys().hasAll([
                            'userId', 'title', 'docType', 'level', 'term',
@@ -380,7 +339,7 @@ service cloud.firestore {
                          ]) &&
                          isValidAssessmentDoc(incoming(), userId);
 
-        allow update: if isOwner(userId) &&
+        allow update: if hasProAccess(userId) &&
                          isValidId(assessmentId) &&
                          isValidAssessmentDoc(incoming(), userId) &&
                          incoming().userId == existing().userId &&
@@ -523,113 +482,35 @@ service cloud.firestore {
       }
     }
 
-    // Subscription payment requests (BaridiMob / CCP registration verification)
+    // Payment evidence remains readable only by its owner and claim-authorized administrators.
+    // All writes/transitions are transactional in Cloud Functions; clients cannot forge status.
     match /subscription_requests/{requestId} {
-      allow get: if isSignedIn() && isValidId(requestId) && (
-        isAdmin() || existing().userId == request.auth.uid
-      );
-      allow list: if isAdmin() || (
-        isSignedIn() && resource.data.userId == request.auth.uid
-      );
-
-      allow create: if isSignedIn() &&
-                       isValidId(requestId) &&
-                       incoming().userId == request.auth.uid &&
-                       incoming().status == 'PENDING' &&
-                       incoming().adminNote == '' &&
-                       incoming().keys().hasAll([
-                         'userId', 'teacherName', 'teacherEmail', 'planId', 'amountDzd',
-                         'paymentMethod', 'receiptRef', 'payerName', 'note',
-                         'status', 'adminNote', 'createdAt', 'updatedAt'
-                       ]) &&
-                       incoming().keys().hasOnly([
-                         'userId', 'teacherName', 'teacherEmail', 'planId', 'amountDzd',
-                         'paymentMethod', 'receiptRef', 'payerName', 'note',
-                         'status', 'adminNote', 'createdAt', 'updatedAt'
-                       ]) &&
-                       isValidSubscriptionRequest(incoming());
-
-      // Only verified Admin can review/approve/reject payment requests
-      allow update: if isAdmin() &&
-                       isValidId(requestId) &&
-                       isValidSubscriptionRequest(incoming()) &&
-                       incoming().userId == existing().userId &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly([
-                         'status', 'adminNote', 'updatedAt'
-                       ]);
-
-      allow delete: if isAdmin() && isValidId(requestId);
+      allow get: if isValidId(requestId) &&
+        (isAdmin() || isOwner(resource.data.userId));
+      allow list: if isAdmin() || isOwner(resource.data.userId);
+      allow create, update, delete: if false;
     }
 
-    // App-wide payment coordinates configured exclusively by Admin
     match /app_settings/{settingId} {
       allow get: if isSignedIn() && settingId == 'payment_config';
-      allow list: if false;
-
-      allow create, update: if isAdmin() &&
-                               settingId == 'payment_config' &&
-                               incoming().keys().hasAll([
-                                 'accountHolder', 'ccpAccount', 'baridiMobRip', 'supportContact', 'updatedAt'
-                               ]) &&
-                               incoming().keys().hasOnly([
-                                 'accountHolder', 'ccpAccount', 'baridiMobRip', 'supportContact', 'updatedAt'
-                               ]) &&
-                               isValidPaymentConfig(incoming());
-
-      allow delete: if false;
+      allow list, create, update, delete: if false;
     }
 
-    // Admin-generated single-use Pro activation codes
+    // Activation codes are never readable or mutable from a teacher client.
     match /activation_codes/{codeId} {
-      // Regular users can ONLY fetch a specific code they typed (never list/enumerate codes)
-      allow get: if isSignedIn() && isValidId(codeId) && (
-        isAdmin() ||
-        !exists(/databases/$(database)/documents/activation_codes/$(codeId)) ||
-        existing().redeemed == false ||
-        existing().redeemedByUid == request.auth.uid
-      );
-      allow list: if isAdmin();
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
+    }
 
-      allow create: if isAdmin() &&
-                       isValidId(codeId) &&
-                       incoming().redeemed == false &&
-                       incoming().redeemedByUid == '' &&
-                       incoming().redeemedByName == '' &&
-                       incoming().redeemedByEmail == '' &&
-                       incoming().createdBy == request.auth.uid &&
-                       incoming().keys().hasAll([
-                         'code', 'planId', 'redeemed', 'redeemedByUid', 'redeemedByName',
-                         'redeemedByEmail', 'note', 'createdBy', 'createdAt', 'updatedAt'
-                       ]) &&
-                       incoming().keys().hasOnly([
-                         'code', 'planId', 'redeemed', 'redeemedByUid', 'redeemedByName',
-                         'redeemedByEmail', 'note', 'createdBy', 'createdAt', 'updatedAt'
-                       ]) &&
-                       isValidActivationCode(incoming(), codeId);
-
-      allow update: if isSignedIn() &&
-                       isValidId(codeId) &&
-                       isValidActivationCode(incoming(), codeId) &&
-                       incoming().code == existing().code &&
-                       incoming().planId == existing().planId &&
-                       incoming().createdBy == existing().createdBy &&
-                       incoming().createdAt == existing().createdAt &&
-                       (
-                         (isAdmin() &&
-                           incoming().diff(existing()).affectedKeys().hasOnly([
-                             'note', 'updatedAt'
-                           ])) ||
-                         (existing().redeemed == false &&
-                           incoming().redeemed == true &&
-                           incoming().redeemedByUid == request.auth.uid &&
-                           incoming().note == existing().note &&
-                           incoming().diff(existing()).affectedKeys().hasOnly([
-                             'redeemed', 'redeemedByUid', 'redeemedByName', 'redeemedByEmail', 'updatedAt'
-                           ]))
-                       );
-
-      allow delete: if isAdmin() && isValidId(codeId);
+    // Server-only audit, idempotency, and account-deletion records.
+    match /audit_logs/{eventId} {
+      allow read, write: if false;
+    }
+    match /payment_receipt_keys/{keyId} {
+      allow read, write: if false;
+    }
+    match /account_deletions/{userId} {
+      allow read, write: if false;
     }
   }
 }

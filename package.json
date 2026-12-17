@@ -2,7 +2,9 @@
   "private": true,
   "scripts": {
     "test:firestore": "node --test firestore.test.js",
-    "test:firestore:emulator": "firebase emulators:exec --only firestore --project demo-no-project \"npm run test:firestore\""
+    "test:firestore:emulator": "firebase emulators:exec --only firestore --project demo-no-project \"npm run test:firestore\"",
+    "test:functions": "npm --prefix functions test",
+    "test": "npm run test:functions && npm run test:firestore:emulator"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.2",

@@ -2,6 +2,8 @@ package com.example
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
@@ -157,6 +159,7 @@ private fun AuthenticatedOstoraShell(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var pendingExportJson by remember { mutableStateOf<String?>(null) }
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val viewModel: OstoraViewModel = viewModel(
@@ -177,7 +180,31 @@ private fun AuthenticatedOstoraShell(
         }
     )
 
+
+    val exportDataLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val json = pendingExportJson
+        pendingExportJson = null
+        if (uri != null && json != null) {
+            scope.launch(Dispatchers.IO) {
+                val result = runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { stream ->
+                        stream.write(json.toByteArray(Charsets.UTF_8))
+                    } ?: error("تعذر فتح الملف المختار")
+                }
+                withContext(Dispatchers.Main) {
+                    viewModel.notifyMessage(
+                        result.fold({ "حُفظ ملف البيانات في المكان الذي اخترته." }, { "تعذر حفظ الملف في المكان المختار؛ تحقق من المساحة والصلاحيات." })
+                    )
+                }
+            }
+        } else if (uri == null) {
+            viewModel.notifyMessage("أُلغي حفظ نسخة البيانات؛ لم يُحذف شيء من الحساب.")
+        }
+    }
     val profileState by viewModel.profileState.collectAsStateWithLifecycle()
+    val isAdmin by viewModel.isAdmin.collectAsStateWithLifecycle()
     val notesState by viewModel.lessonNotesState.collectAsStateWithLifecycle()
     val assessmentsState by viewModel.assessmentsState.collectAsStateWithLifecycle()
     val logsState by viewModel.pedagogicalLogsState.collectAsStateWithLifecycle()
@@ -220,7 +247,7 @@ private fun AuthenticatedOstoraShell(
     val mySubRequests = (mySubRequestsState as? UiState.Success)?.data.orEmpty()
     val adminSubRequests = (adminSubRequestsState as? UiState.Success)?.data.orEmpty()
     val adminActivationCodes = (adminActivationCodesState as? UiState.Success)?.data.orEmpty()
-    val isProActive = profile?.hasProAccess(viewModel.isAdmin) ?: viewModel.isAdmin
+    val isProActive = profile?.hasProAccess(isAdmin) ?: isAdmin
 
     val isInitialLoading = profileState is UiState.Loading &&
         notesState is UiState.Loading &&
@@ -293,7 +320,7 @@ private fun AuthenticatedOstoraShell(
                     } else if (showSubscriptionScreen) {
                         SubscriptionScreen(
                             profile = profile,
-                            isAdmin = viewModel.isAdmin,
+                            isAdmin = isAdmin,
                             paymentConfig = paymentConfig,
                             myRequests = mySubRequests,
                             adminRequests = adminSubRequests,
@@ -323,7 +350,7 @@ private fun AuthenticatedOstoraShell(
                         when (selectedTab) {
                             0 -> DashboardScreen(
                                 profile = profile,
-                                isAdmin = viewModel.isAdmin,
+                                isAdmin = isAdmin,
                                 notes = notes,
                                 assessments = assessments,
                                 logs = logs,
@@ -420,12 +447,11 @@ private fun AuthenticatedOstoraShell(
                                 onDeleteGrade = { id -> viewModel.deleteStudentGrade(id) },
                                 onImportGradesBatch = { list, onDone -> viewModel.importStudentGradesBatch(list, onDone) },
                                 onAutoFillObservations = { list -> viewModel.autoFillRaqmanaObservations(list) },
-                                onGenerateRemediation = { classLabel, level, term, struggling, focus ->
+                                onGenerateRemediation = { classLabel, level, term, focus ->
                                     viewModel.generateAiRemediationWorksheet(
                                         classLabel = classLabel,
                                         level = level,
                                         term = term,
-                                        strugglingStudents = struggling,
                                         focusTopics = focus
                                     ) { generatedDoc ->
                                         pendingAiAssessment = generatedDoc
@@ -445,7 +471,7 @@ private fun AuthenticatedOstoraShell(
                             )
                             else -> ProfileScreen(
                                 profile = profile,
-                                isAdmin = viewModel.isAdmin,
+                                isAdmin = isAdmin,
                                 userEmail = userEmail,
                                 userPhone = userPhone,
                                 connectedProviders = connectedProviders,
@@ -455,6 +481,18 @@ private fun AuthenticatedOstoraShell(
                                 onOpenSubscription = { showSubscriptionScreen = true },
                                 onSave = { name, wilaya, school, year, levels ->
                                     viewModel.saveProfileHeader(name, wilaya, school, year, levels)
+                                },
+                                onExportData = {
+                                    viewModel.exportMyData { json ->
+                                        pendingExportJson = json
+                                        exportDataLauncher.launch("OstoraDz2-my-data.json")
+                                    }
+                                },
+                                onDeleteAccount = {
+                                    viewModel.deleteMyAccount {
+                                        context.cacheDir.resolve("exports").deleteRecursively()
+                                        AuthManager.signOut(context, credentialManager, scope)
+                                    }
                                 },
                                 onSignOut = {
                                     AuthManager.signOut(context, credentialManager, scope)

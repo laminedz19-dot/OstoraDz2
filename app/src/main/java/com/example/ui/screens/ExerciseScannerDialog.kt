@@ -38,6 +38,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -92,6 +93,7 @@ fun ExerciseScannerDialog(
     var selectedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var cameraTempUri by remember { mutableStateOf<Uri?>(null) }
     var localError by remember { mutableStateOf<String?>(null) }
+    var consentToShareImage by remember { mutableStateOf(false) }
 
     val isLoading = aiState is AiGenerationState.Loading
 
@@ -103,6 +105,7 @@ fun ExerciseScannerDialog(
             if (bmp != null) {
                 selectedBitmap = bmp
                 localError = null
+                consentToShareImage = false
                 onResetScan()
             } else {
                 localError = "تعذر قراءة الصورة المختارة."
@@ -119,6 +122,7 @@ fun ExerciseScannerDialog(
             if (bmp != null) {
                 selectedBitmap = bmp
                 localError = null
+                consentToShareImage = false
                 onResetScan()
             } else {
                 localError = "تعذر قراءة الصورة الملتقطة بالكاميرا."
@@ -293,6 +297,30 @@ fun ExerciseScannerDialog(
                     )
                 }
 
+                if (selectedBitmap != null) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = consentToShareImage,
+                                onCheckedChange = { consentToShareImage = it },
+                                enabled = !isLoading
+                            )
+                            Text(
+                                text = "أوافق على إرسال الصورة إلى خدمة الذكاء الاصطناعي عبر Firebase لتحليلها. سأغطي أولاً أسماء التلاميذ والوجوه والمعرّفات، ولن أرفع صورة لا أملك صلاحية مشاركتها.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                    }
+                }
+
                 val errText = localError ?: (aiState as? AiGenerationState.Error)?.message
                 if (!errText.isNullOrBlank()) {
                     Surface(
@@ -327,7 +355,7 @@ fun ExerciseScannerDialog(
                             onScanBitmap(bmp, scanMode, selectedLevel)
                         }
                     },
-                    enabled = !isLoading && selectedBitmap != null,
+                    enabled = !isLoading && selectedBitmap != null && consentToShareImage,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()

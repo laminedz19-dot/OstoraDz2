@@ -44,6 +44,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
@@ -97,7 +98,7 @@ fun GradebookTab(
     onDeleteGrade: (String) -> Unit,
     onImportGradesBatch: (List<StudentGrade>, () -> Unit) -> Unit = { _, _ -> },
     onAutoFillObservations: (List<StudentGrade>) -> Unit = {},
-    onGenerateRemediation: (String, MathLevel, AcademicTerm, List<StudentGrade>, String) -> Unit = { _, _, _, _, _ -> },
+    onGenerateRemediation: (String, MathLevel, AcademicTerm, String) -> Unit = { _, _, _, _ -> },
     onMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -696,16 +697,34 @@ fun GradebookTab(
             onDismiss = { showRemediationDialog = false },
             onConfirm = { focusTopics ->
                 showRemediationDialog = false
+                val safeTopics = sanitizeRemediationTopics(
+                    focusTopics,
+                    filteredGrades.map { it.studentName } + listOfNotNull(selectedClass)
+                )
+                if (safeTopics != focusTopics.trim()) onMessage("حُذفت من النص أسماء أو معرّفات شخصية واضحة قبل إرساله.")
                 onGenerateRemediation(
                     selectedClass ?: needsRemediation.first().classGroup,
                     defaultLevel,
                     AcademicTerm.fromCode(selectedTerm),
-                    needsRemediation,
-                    focusTopics
+                    safeTopics
                 )
             }
         )
     }
+}
+
+private fun sanitizeRemediationTopics(input: String, sensitiveNames: List<String>): String {
+    var safe = input.trim().take(500)
+    sensitiveNames.asSequence()
+        .map(String::trim)
+        .filter { it.length >= 2 }
+        .distinctBy { it.lowercase(Locale.ROOT) }
+        .sortedByDescending { it.length }
+        .forEach { name -> safe = safe.replace(Regex(Regex.escape(name), RegexOption.IGNORE_CASE), "تلميذ") }
+    safe = safe.replace(Regex("""[\w.%+-]+@[\w.-]+\.[A-Za-z]{2,}"""), "[بيانات محذوفة]")
+    safe = safe.replace(Regex("""(?i)\b\d+(?:[.,]\d+)?\s*(?:/|من)\s*20\b"""), "[علامة محذوفة]")
+    safe = safe.replace(Regex("""(?<!\d)(?:\+?\d[\d ().-]{7,}\d)(?!\d)"""), "[معرّف محذوف]")
+    return safe.take(500)
 }
 
 @Composable
@@ -716,6 +735,7 @@ private fun RemediationFocusDialog(
     onConfirm: (String) -> Unit
 ) {
     var focusTopics by remember { mutableStateOf("") }
+    var consentToShareAggregate by remember { mutableStateOf(false) }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -742,6 +762,17 @@ private fun RemediationFocusDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = consentToShareAggregate,
+                        onCheckedChange = { consentToShareAggregate = it }
+                    )
+                    Text(
+                        "سيُرسل المستوى والفصل ومحاور الصعوبة التي تكتبها إلى خدمة الذكاء الاصطناعي. تُزال الأسماء المعروفة والبريد/الهاتف وبعض صيغ العلامات الواضحة؛ لا تكتب أي بيانات شخصية أو حساسة، فالتنقية الآلية ليست مضمونة بالكامل.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 OutlinedTextField(
                     value = focusTopics,
                     onValueChange = { focusTopics = it },
@@ -760,6 +791,7 @@ private fun RemediationFocusDialog(
                     Spacer(Modifier.width(8.dp))
                     Button(
                         onClick = { onConfirm(focusTopics) },
+                        enabled = consentToShareAggregate,
                         modifier = Modifier.testTag("confirm_remediation_ai_btn")
                     ) {
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))

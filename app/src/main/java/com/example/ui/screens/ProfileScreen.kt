@@ -31,6 +31,8 @@ import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.LocationOn
@@ -102,6 +104,8 @@ fun ProfileScreen(
     assessmentsCount: Int,
     onOpenSubscription: () -> Unit,
     onSave: (String, String, String, String, List<String>) -> Unit,
+    onExportData: () -> Unit,
+    onDeleteAccount: () -> Unit,
     onSignOut: () -> Unit
 ) {
     var fullName by remember(profile) { mutableStateOf(profile?.fullName.orEmpty()) }
@@ -115,6 +119,7 @@ fun ProfileScreen(
         )
     }
     var showSignOutConfirm by remember { mutableStateOf(false) }
+    var showDeleteAccountConfirm by remember { mutableStateOf(false) }
 
     val totalResources = AlgerianCurriculumCatalog.allResourcesCount().coerceAtLeast(1)
     val completedResources = profile?.completedResources?.size ?: 0
@@ -173,7 +178,7 @@ fun ProfileScreen(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "متصل • جلسة نشطة",
+                            text = "حساب نشط • قد تتأخر المزامنة",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -684,6 +689,59 @@ fun ProfileScreen(
             }
         }
 
+        // Privacy, export and deletion controls
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                modifier = Modifier.fillMaxWidth().testTag("privacy_controls_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp))
+                        Text("الخصوصية وبيانات التلاميذ", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    }
+                    Text(
+                        "قد تتضمن بياناتك أسماء التلاميذ ونقاطهم وملاحظاتهم وسجلات الحضور، إضافة إلى بيانات الأستاذ وطلبات الدفع. التصدير يتطلب اتصالاً مؤكداً بالخادم ويحفظ الملف في المكان الذي تختاره. لا تشارك ملفات التلاميذ إلا مع الجهات المخوّلة.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "عند ضعف الاتصال قد يعرض التطبيق نسخة مخزنة مؤقتاً؛ لا تعتبر ظهور التغيير دليلاً على مزامنته. انتظر تأكيد نجاح العملية، وأعد المحاولة عند عودة الاتصال.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "حذف الحساب يمحو ملفك وبياناته السحابية وطلبات الدفع التابعة له، مع إبقاء سجل تشغيلي محدود بلا أسماء. لا يمكن سحب ملفات سبق تنزيلها أو مشاركتها، وقد تبقى نسخ محلية غير متصلة حتى إزالة بيانات التطبيق من الجهاز.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = onExportData,
+                        modifier = Modifier.fillMaxWidth().testTag("export_account_data_button")
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("تصدير نسخة من بياناتي (JSON)")
+                    }
+                    OutlinedButton(
+                        onClick = { showDeleteAccountConfirm = true },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.fillMaxWidth().testTag("delete_account_button")
+                    ) {
+                        Icon(Icons.Rounded.DeleteForever, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("حذف الحساب وبياناته")
+                    }
+                }
+            }
+        }
+
         // Account Sign Out Card
         item {
             Card(
@@ -767,6 +825,30 @@ fun ProfileScreen(
                 ) {
                     Text(stringResource(R.string.action_cancel))
                 }
+            }
+        )
+    }
+
+    if (showDeleteAccountConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteAccountConfirm = false },
+            icon = { Icon(Icons.Rounded.DeleteForever, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+            title = { Text("تأكيد حذف الحساب نهائياً") },
+            text = {
+                Text("سيُحذف حساب الدخول وملف الأستاذ والمذكرات والفروض ودفتر النصوص ونقاط التلاميذ والحضور وطلبات الدفع من الخادم. العملية لا يمكن التراجع عنها، وتحتاج اتصالاً بالإنترنت وتسجيل دخول حديثاً. الملفات التي سبق مشاركتها خارج التطبيق لا يمكن استرجاعها.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteAccountConfirm = false
+                        onDeleteAccount()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("confirm_delete_account_button")
+                ) { Text("حذف الحساب نهائياً") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteAccountConfirm = false }) { Text("إلغاء") }
             }
         )
     }

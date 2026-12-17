@@ -1,0 +1,19 @@
+{
+  "name": "ostoradz2-functions",
+  "private": true,
+  "engines": {
+    "node": "22"
+  },
+  "main": "index.js",
+  "scripts": {
+    "test": "node --check index.js && node --test domain.test.js",
+    "grant-admin": "node grant-admin.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.4.0",
+    "firebase-functions": "^6.4.0"
+  },
+  "overrides": {
+    "@firebase/util": "1.15.3"
+  }
+}

@@ -103,7 +103,7 @@ fun PedagogicalHubScreen(
     onDeleteGrade: (String) -> Unit,
     onImportGradesBatch: (List<StudentGrade>, () -> Unit) -> Unit = { _, _ -> },
     onAutoFillObservations: (List<StudentGrade>) -> Unit = {},
-    onGenerateRemediation: (String, MathLevel, AcademicTerm, List<StudentGrade>, String) -> Unit = { _, _, _, _, _ -> },
+    onGenerateRemediation: (String, MathLevel, AcademicTerm, String) -> Unit = { _, _, _, _ -> },
     onSaveTimetableSlot: (TimetableSlot, () -> Unit) -> Unit,
     onDeleteTimetableSlot: (String) -> Unit,
     onLogSlotToDaily: (TimetableSlot, String, String, String?) -> Unit,

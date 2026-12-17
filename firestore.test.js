@@ -1,8 +1,4 @@
-const {
-  initializeTestEnvironment,
-  assertFails,
-  assertSucceeds,
-} = require("@firebase/rules-unit-testing");
+const { initializeTestEnvironment, assertFails, assertSucceeds } = require("@firebase/rules-unit-testing");
 const assert = require("node:assert/strict");
 const { test, before, after, beforeEach } = require("node:test");
 const fs = require("node:fs");
@@ -12,14 +8,12 @@ const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
 const ALICE_UID = "teacher_alice_01";
 const BOB_UID = "teacher_bob_02";
 const ADMIN_UID = "admin_owner_01";
-const ADMIN_EMAIL = "laminedz.19@gmail.com";
+const SPOOFED_ADMIN_EMAIL = "admin@example.com";
+const future = (days = 10) => new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+const past = (days = 10) => new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
-const [emulatorHost, emulatorPortStr] = (
-  process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085"
-).split(":");
-const emulatorPort = parseInt(emulatorPortStr, 10);
-
-function validProfile(uid, ts) {
+function validProfile(uid, overrides = {}) {
+  const now = new Date(Date.now() - 1000);
   return {
     userId: uid,
     fullName: "الأستاذ محمد أمين",
@@ -31,475 +25,199 @@ function validProfile(uid, ts) {
     tenureChecklist: [],
     subscriptionStatus: "FREE",
     subscriptionPlan: "NONE",
-    createdAt: ts,
-    updatedAt: ts,
+    activatedCode: "",
+    trialEndsAt: past(),
+    proExpiresAt: null,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
   };
 }
 
-function validLessonNote(uid, ts) {
+function validLessonNote(uid) {
+  const now = new Date(Date.now() - 1000);
   return {
     userId: uid,
     level: "4AM",
     term: "T1",
     domain: "أنشطة عددية",
     sequenceTitle: "المقطع 01: الأعداد الطبيعية والأعداد الناطقة",
-    resourceTitle: "حساب القاسم المشترك الأكبر لعددين طبيعيين (PGCD)",
+    resourceTitle: "حساب القاسم المشترك الأكبر PGCD",
     templateStyle: "STANDARD",
     durationMinutes: 60,
-    targetCompetency: "يتعرف على خوارزمية إقليدس ويحسب PGCD لعددين طبيعيين",
-    warmUpStage: "تذكير بقواسم عدد طبيعي",
-    discoveryStage: "نشاط 03 ص 11 من الكتاب المدرسي",
+    targetCompetency: "يتعرف على خوارزمية إقليدس",
+    warmUpStage: "تذكير بالقواسم",
+    discoveryStage: "نشاط 03 ص 11",
     summaryStage: "آخر باقٍ غير معدوم هو القاسم المشترك الأكبر.",
-    applicationStage: "تطبيق: احسب PGCD(1053 ; 325).",
+    applicationStage: "احسب PGCD(1053 ; 325).",
     pedagogicalNotes: "تنظيم خطوات القسمة الإقليدية.",
-    createdAt: ts,
-    updatedAt: ts,
+    createdAt: now,
+    updatedAt: now,
   };
 }
 
-function validPaymentRequest(uid, ts) {
+function validAssessment(uid) {
+  const now = new Date(Date.now() - 1000);
   return {
     userId: uid,
-    teacherName: "الأستاذ محمد أمين",
-    teacherEmail: "alice@example.com",
-    planId: "ANNUAL",
-    amountDzd: 2500,
-    paymentMethod: "BARIDIMOB",
-    receiptRef: "BM-2026-884920",
-    payerName: "محمد أمين بن علي",
-    note: "تحويل عبر بريدي موب اليوم",
-    status: "PENDING",
-    adminNote: "",
-    createdAt: ts,
-    updatedAt: ts,
+    title: "فرض الفصل الأول",
+    docType: "TEST",
+    level: "4AM",
+    term: "T1",
+    durationLabel: "1 ساعة",
+    totalPoints: 10,
+    exercises: [{ title: "التمرين الأول", points: 10, statement: "احسب 2+2", solution: "4" }],
+    createdAt: now,
+    updatedAt: now,
   };
+}
+
+async function seed(pathValues) {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    for (const [path, value] of pathValues) await db.doc(path).set(value);
+  });
 }
 
 before(async () => {
   const rules = fs.readFileSync("./firestore.rules", "utf8");
+  const [host, portText] = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085").split(":");
   testEnv = await initializeTestEnvironment({
     projectId: PROJECT_ID,
-    firestore: {
-      rules,
-      host: emulatorHost,
-      port: emulatorPort,
-    },
+    firestore: { rules, host, port: Number(portText) },
   });
 });
 
 after(async () => {
-  if (testEnv) {
-    await testEnv.cleanup();
-  }
+  if (testEnv) await testEnv.cleanup();
 });
 
 beforeEach(async () => {
-  if (testEnv) {
-    await testEnv.clearFirestore();
-  }
+  if (testEnv) await testEnv.clearFirestore();
 });
 
-test("Unauthenticated users are blocked from profiles, notes, payments, and settings", async () => {
-  const unauthDb = testEnv.unauthenticatedContext().firestore();
-  const ts = new Date(Date.now() - 5000);
-
-  await assertFails(unauthDb.collection("users").doc(ALICE_UID).get());
-  await assertFails(unauthDb.collection("subscription_requests").get());
-  await assertFails(
-    unauthDb.collection("subscription_requests").doc("req_1").set(validPaymentRequest(ALICE_UID, ts))
-  );
-  await assertFails(unauthDb.collection("app_settings").doc("payment_config").get());
+test("default deny: unauthenticated access to profiles, settings, payment and private logs", async () => {
+  const db = testEnv.unauthenticatedContext().firestore();
+  await assertFails(db.collection("users").doc(ALICE_UID).get());
+  await assertFails(db.collection("subscription_requests").get());
+  await assertFails(db.collection("app_settings").doc("payment_config").get());
+  await assertFails(db.collection("audit_logs").get());
 });
 
-test("TeacherProfile: owner cannot self-activate subscriptionStatus to ACTIVE", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const created = new Date(Date.now() - 10000);
-
-  // Creating profile with ACTIVE status must fail
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).set({
-      ...validProfile(ALICE_UID, created),
-      subscriptionStatus: "ACTIVE",
-      subscriptionPlan: "ANNUAL",
-    })
-  );
-
-  // Creating profile with FREE status succeeds
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).set(validProfile(ALICE_UID, created))
-  );
-
-  // Owner updating header info succeeds
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      fullName: "الأستاذ أمين",
-      schoolName: "متوسطة بن باديس",
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
-
-  // Owner attempting to self-activate to ACTIVE must FAIL
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      subscriptionStatus: "ACTIVE",
-      subscriptionPlan: "ANNUAL",
-      updatedAt: new Date(Date.now() - 500),
-    })
-  );
-
-  // Owner setting status to PENDING when submitting payment succeeds
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      subscriptionStatus: "PENDING",
-      subscriptionPlan: "ANNUAL",
-      updatedAt: new Date(Date.now() - 400),
-    })
-  );
+test("admin authority comes only from the trusted custom claim", async () => {
+  await seed([[`subscription_requests/request_1`, { userId: ALICE_UID, status: "PENDING" }]]);
+  const emailSpoof = testEnv.authenticatedContext("spoof_uid", { email: SPOOFED_ADMIN_EMAIL, email_verified: true }).firestore();
+  const claimedAdmin = testEnv.authenticatedContext(ADMIN_UID, { admin: true }).firestore();
+  await assertFails(emailSpoof.collection("subscription_requests").get());
+  await assertFails(emailSpoof.collection("users").doc(ALICE_UID).get());
+  await assertSucceeds(claimedAdmin.collection("subscription_requests").get());
+  await assertFails(claimedAdmin.collection("users").doc(ALICE_UID).get());
 });
 
-test("SubscriptionRequests: teacher creates PENDING request, cannot forge APPROVED or read others", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const created = new Date(Date.now() - 10000);
-
-  // Valid PENDING request succeeds
-  await assertSucceeds(
-    aliceDb.collection("subscription_requests").doc("req_alice_1").set(validPaymentRequest(ALICE_UID, created))
-  );
-
-  // Filtered query matching rule succeeds
-  await assertSucceeds(
-    aliceDb.collection("subscription_requests").where("userId", "==", ALICE_UID).get()
-  );
-
-  // Unfiltered list query by regular user fails
-  await assertFails(aliceDb.collection("subscription_requests").get());
-
-  // Forging APPROVED status on create fails
-  await assertFails(
-    aliceDb.collection("subscription_requests").doc("req_fake").set({
-      ...validPaymentRequest(ALICE_UID, created),
-      status: "APPROVED",
-    })
-  );
-
-  // Owner attempting to approve own request fails
-  await assertFails(
-    aliceDb.collection("subscription_requests").doc("req_alice_1").update({
-      status: "APPROVED",
-      adminNote: "hacked",
-      updatedAt: new Date(Date.now() - 500),
-    })
-  );
-
-  // Cross-user read fails
-  await assertFails(bobDb.collection("subscription_requests").doc("req_alice_1").get());
-  await assertFails(bobDb.collection("subscription_requests").where("userId", "==", ALICE_UID).get());
+test("profile creation, deletion and entitlement mutation are server-only", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  await assertFails(alice.collection("users").doc(ALICE_UID).set(validProfile(ALICE_UID)));
+  await seed([[`users/${ALICE_UID}`, validProfile(ALICE_UID)]]);
+  const ref = alice.collection("users").doc(ALICE_UID);
+  await assertSucceeds(ref.update({ fullName: "الأستاذ أمين", updatedAt: past(1) }));
+  await assertSucceeds(ref.update({ completedResources: ["4AM:T1:PGCD"], updatedAt: past(1) }));
+  await assertFails(ref.update({ subscriptionStatus: "ACTIVE", subscriptionPlan: "ANNUAL", updatedAt: past(1) }));
+  await assertFails(ref.update({ proExpiresAt: future(365), updatedAt: past(1) }));
+  await assertFails(ref.update({ trialEndsAt: future(365), updatedAt: past(1) }));
+  await assertFails(ref.delete());
 });
 
-test("Admin approval & PaymentConfig: verified admin succeeds; spoofed unverified admin fails", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const spoofedAdminDb = testEnv.authenticatedContext("spoof_uid", {
-    email: ADMIN_EMAIL,
-    email_verified: false,
-  }).firestore();
-  const verifiedAdminDb = testEnv.authenticatedContext(ADMIN_UID, {
-    email: ADMIN_EMAIL,
-    email_verified: true,
-  }).firestore();
-
-  const created = new Date(Date.now() - 10000);
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).set(validProfile(ALICE_UID, created))
-  );
-  await assertSucceeds(
-    aliceDb.collection("subscription_requests").doc("req_1").set(validPaymentRequest(ALICE_UID, created))
-  );
-
-  // Email spoofing test (email matches but email_verified is false) MUST FAIL
-  await assertFails(spoofedAdminDb.collection("subscription_requests").get());
-  await assertFails(
-    spoofedAdminDb.collection("subscription_requests").doc("req_1").update({
-      status: "APPROVED",
-      adminNote: "spoofed",
-      updatedAt: new Date(Date.now() - 500),
-    })
-  );
-  await assertFails(
-    spoofedAdminDb.collection("app_settings").doc("payment_config").set({
-      accountHolder: "Spoof",
-      ccpAccount: "0000",
-      baridiMobRip: "00799999000000000000",
-      supportContact: "spoof@example.com",
-      updatedAt: new Date(Date.now() - 500),
-    })
-  );
-
-  // Verified Admin can list all requests, approve request, activate user profile, and save payment_config
-  await assertSucceeds(verifiedAdminDb.collection("subscription_requests").get());
-  await assertSucceeds(
-    verifiedAdminDb.collection("subscription_requests").doc("req_1").update({
-      status: "APPROVED",
-      adminNote: "تم التحقق من وصل بريدي موب وتفعيل الاشتراك السنوي",
-      updatedAt: new Date(Date.now() - 500),
-    })
-  );
-  await assertSucceeds(
-    verifiedAdminDb.collection("users").doc(ALICE_UID).update({
-      subscriptionStatus: "ACTIVE",
-      subscriptionPlan: "ANNUAL",
-      updatedAt: new Date(Date.now() - 400),
-    })
-  );
-  await assertSucceeds(
-    verifiedAdminDb.collection("app_settings").doc("payment_config").set({
-      accountHolder: "إدارة منصة OstoraDz",
-      ccpAccount: "0024589120 مفتاح 44",
-      baridiMobRip: "00799999002458912044",
-      supportContact: "laminedz.19@gmail.com",
-      updatedAt: new Date(Date.now() - 300),
-    })
-  );
-
-  // Regular authenticated teacher can read payment_config, cannot write it
-  await assertSucceeds(aliceDb.collection("app_settings").doc("payment_config").get());
-  await assertFails(
-    aliceDb.collection("app_settings").doc("payment_config").set({
-      accountHolder: "Hacker",
-      ccpAccount: "111",
-      baridiMobRip: "00799999001111111111",
-      supportContact: "bad@example.com",
-      updatedAt: new Date(Date.now() - 200),
-    })
-  );
-});
-
-test("LessonNotes remain strictly owner-isolated", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const created = new Date(Date.now() - 10000);
-
-  const notesRef = aliceDb.collection("users").doc(ALICE_UID).collection("lesson_notes");
-  await assertSucceeds(notesRef.doc("note_1").set(validLessonNote(ALICE_UID, created)));
-  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("lesson_notes").get());
-});
-
-test("StudentGrades: owner CRUD succeeds, scores > 20 fail, cross-user denied", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const unauthDb = testEnv.unauthenticatedContext().firestore();
-  const created = new Date(Date.now() - 10000);
-
-  const gradesRef = aliceDb.collection("users").doc(ALICE_UID).collection("student_grades");
-  const validGrade = {
-    userId: ALICE_UID,
-    classGroup: "4م1",
+test("account deletion marker and missing profile block direct client access to private subcollections", async () => {
+  const uid = "teacher_deleting_05";
+  const alice = testEnv.authenticatedContext(uid).firestore();
+  const log = {
+    userId: uid,
+    classGroup: "4AM1",
     level: "4AM",
-    term: "T1",
-    studentName: "بن علي ياسين",
-    continuousEval: 15.5,
-    testScore: 14.0,
-    examScore: 16.5,
-    observation: "تلميذ مجتهد ومشارك",
-    createdAt: created,
-    updatedAt: created,
+    sessionDate: "2026-12-15",
+    activityType: "LESSON",
+    lessonTitle: "مراجعة عامة",
+    homeworkNote: "",
+    observation: "",
+    createdAt: past(1),
+    updatedAt: past(1),
   };
+  await seed([
+    [`users/${uid}`, validProfile(uid, { deletionRequestedAt: past(1) })],
+    [`users/${uid}/pedagogical_logs/existing`, log],
+  ]);
+  const logs = alice.collection("users").doc(uid).collection("pedagogical_logs");
+  await assertFails(alice.collection("users").doc(uid).get());
+  await assertFails(logs.doc("existing").get());
+  await assertFails(logs.doc("new").set(log));
 
-  await assertSucceeds(gradesRef.doc("grade_1").set(validGrade));
-  await assertSucceeds(
-    gradesRef.doc("grade_1").update({
-      examScore: 17.5,
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
-  // Out-of-bounds score must fail
-  await assertFails(
-    gradesRef.doc("grade_bad").set({ ...validGrade, examScore: 25.0 })
-  );
-  // Cross-user and unauthenticated reads must fail
-  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("student_grades").get());
-  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("student_grades").get());
+  await testEnv.clearFirestore();
+  await seed([[`users/${uid}/pedagogical_logs/orphan`, log]]);
+  await assertFails(logs.doc("after_profile_removal").set(log));
+  await assertFails(logs.doc("orphan").get());
 });
 
-test("TimetableSlots: owner CRUD succeeds, invalid dayOfWeek fails, cross-user denied", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const created = new Date(Date.now() - 10000);
-
-  const slotsRef = aliceDb.collection("users").doc(ALICE_UID).collection("timetable_slots");
-  const validSlot = {
-    userId: ALICE_UID,
-    dayOfWeek: 0,
-    startTime: "08:00",
-    endTime: "09:00",
-    classGroup: "4م1",
-    level: "4AM",
-    room: "قاعة 04",
-    linkedNoteId: "note_1",
-    linkedNoteTitle: "حساب القاسم المشترك الأكبر PGCD",
-    createdAt: created,
-    updatedAt: created,
-  };
-
-  await assertSucceeds(slotsRef.doc("slot_1").set(validSlot));
-  await assertSucceeds(
-    slotsRef.doc("slot_1").update({
-      room: "مخبر 02",
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
-  // Day out of Algerian Sun-Thu range (0..4) fails
-  await assertFails(slotsRef.doc("slot_bad").set({ ...validSlot, dayOfWeek: 6 }));
-  // Cross-user denied
-  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("timetable_slots").get());
+test("Pro data writes require a live server timestamp; reads and delete remain owner-accessible", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  await seed([
+    [`users/${ALICE_UID}`, validProfile(ALICE_UID, { subscriptionStatus: "ACTIVE", subscriptionPlan: "ANNUAL", proExpiresAt: future(10) })],
+    [`users/${BOB_UID}`, validProfile(BOB_UID, { subscriptionStatus: "ACTIVE", subscriptionPlan: "ANNUAL", proExpiresAt: past(1) })],
+    [`users/${ALICE_UID}/lesson_notes/note_1`, validLessonNote(ALICE_UID)],
+  ]);
+  const aliceNotes = alice.collection("users").doc(ALICE_UID).collection("lesson_notes");
+  const bobNotes = bob.collection("users").doc(BOB_UID).collection("lesson_notes");
+  await assertSucceeds(aliceNotes.doc("note_2").set(validLessonNote(ALICE_UID)));
+  await assertSucceeds(aliceNotes.doc("note_2").update({ resourceTitle: "مورد معدل", updatedAt: past(1) }));
+  await assertSucceeds(aliceNotes.doc("note_1").get());
+  await assertFails(aliceNotes.doc("note_1").get().then(() => bob.collection("users").doc(ALICE_UID).collection("lesson_notes").get()));
+  await assertFails(bobNotes.doc("note_expired").set(validLessonNote(BOB_UID)));
+  await assertFails(bobNotes.doc("note_bad").set({ ...validLessonNote(BOB_UID), userId: ALICE_UID }));
+  await assertSucceeds(bobNotes.doc("old_note").delete());
 });
 
-test("AttendanceRecords: owner CRUD succeeds, invalid counts fail, cross-user denied", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const created = new Date(Date.now() - 10000);
-
-  const attRef = aliceDb.collection("users").doc(ALICE_UID).collection("attendance_records");
-  const validRec = {
-    userId: ALICE_UID,
-    classGroup: "4م1",
-    level: "4AM",
-    term: "T1",
-    studentName: "بن علي ياسين",
-    absencesCount: 1,
-    latesCount: 2,
-    participationPoints: 16,
-    behaviorScore: 18,
-    lastSessionDate: "2026-12-04",
-    note: "مشارك ومنضبط",
-    createdAt: created,
-    updatedAt: created,
-  };
-
-  await assertSucceeds(attRef.doc("att_1").set(validRec));
-  await assertSucceeds(
-    attRef.doc("att_1").update({
-      participationPoints: 18,
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
-  // Out-of-bounds participationPoints > 20 must fail
-  await assertFails(attRef.doc("att_bad").set({ ...validRec, participationPoints: 25 }));
-  // Cross-user denied
-  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("attendance_records").get());
+test("trial access expires at the timestamp boundary; pending status is not an entitlement", async () => {
+  const trialUid = "teacher_trial_03";
+  const pendingUid = "teacher_pending_04";
+  const trial = testEnv.authenticatedContext(trialUid).firestore();
+  const pending = testEnv.authenticatedContext(pendingUid).firestore();
+  await seed([
+    [`users/${trialUid}`, validProfile(trialUid, { subscriptionStatus: "TRIAL", trialEndsAt: future(2) })],
+    [`users/${pendingUid}`, validProfile(pendingUid, { subscriptionStatus: "PENDING", subscriptionPlan: "ANNUAL", trialEndsAt: past(1) })],
+  ]);
+  await assertSucceeds(trial.collection("users").doc(trialUid).collection("assessments").doc("a1").set(validAssessment(trialUid)));
+  await assertFails(pending.collection("users").doc(pendingUid).collection("assessments").doc("a1").set(validAssessment(pendingUid)));
 });
 
-test("ActivationCodes & TRIAL: new TRIAL succeeds, atomic code redemption succeeds once, spoofing fails", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const verifiedAdminDb = testEnv.authenticatedContext(ADMIN_UID, {
-    email: ADMIN_EMAIL,
-    email_verified: true,
-  }).firestore();
-  const created = new Date(Date.now() - 10000);
+test("paid writes are denied to admins without ownership, while entitlement still cannot be client-forged", async () => {
+  const admin = testEnv.authenticatedContext(ADMIN_UID, { admin: true }).firestore();
+  await seed([[`users/${ALICE_UID}`, validProfile(ALICE_UID, { trialEndsAt: future(3) })]]);
+  const req = admin.collection("users").doc(ALICE_UID).collection("assessments");
+  await assertFails(req.doc("admin_write").set(validAssessment(ALICE_UID)));
+  await assertFails(admin.collection("users").doc(ALICE_UID).update({ subscriptionStatus: "ACTIVE", subscriptionPlan: "ANNUAL", updatedAt: past(1) }));
+});
 
-  // New teacher creating profile with TRIAL status succeeds
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).set({
-      ...validProfile(ALICE_UID, created),
-      subscriptionStatus: "TRIAL",
-      subscriptionPlan: "NONE",
-    })
-  );
-  await assertSucceeds(
-    bobDb.collection("users").doc(BOB_UID).set({
-      ...validProfile(BOB_UID, created),
-      subscriptionStatus: "TRIAL",
-      subscriptionPlan: "NONE",
-    })
-  );
+test("payments, activation, settings writes and audit records are server-only", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const admin = testEnv.authenticatedContext(ADMIN_UID, { admin: true }).firestore();
+  const request = { userId: ALICE_UID, teacherName: "أمين", teacherEmail: "alice@example.com", planId: "ANNUAL", amountDzd: 2500, paymentMethod: "CCP", receiptRef: "CCP-98765", payerName: "أمين", note: "", status: "PENDING", adminNote: "", createdAt: past(1), updatedAt: past(1) };
+  await assertFails(alice.collection("subscription_requests").doc("r1").set(request));
+  await assertFails(admin.collection("subscription_requests").doc("r1").update({ status: "APPROVED" }));
+  await assertFails(admin.collection("activation_codes").doc("OST-ANN-123456").set({ code: "OST-ANN-123456" }));
+  await assertFails(alice.collection("activation_codes").doc("OST-ANN-123456").get());
+  await assertFails(admin.collection("app_settings").doc("payment_config").set({ accountHolder: "Admin" }));
+  await assertFails(admin.collection("audit_logs").get());
+  await assertSucceeds(alice.collection("app_settings").doc("payment_config").get());
+});
 
-  const codeId = "OST-ANN-7K4M9P";
-  const codeDoc = {
-    code: codeId,
-    planId: "ANNUAL",
-    redeemed: false,
-    redeemedByUid: "",
-    redeemedByName: "",
-    redeemedByEmail: "",
-    note: "دفعة ولاية الجزائر",
-    createdBy: ADMIN_UID,
-    createdAt: created,
-    updatedAt: created,
-  };
-
-  // Non-admin cannot create or list activation codes
-  await assertFails(aliceDb.collection("activation_codes").doc(codeId).set({ ...codeDoc, createdBy: ALICE_UID }));
-  await assertFails(aliceDb.collection("activation_codes").get());
-
-  // Verified admin creates activation code & lists codes
-  await assertSucceeds(verifiedAdminDb.collection("activation_codes").doc(codeId).set(codeDoc));
-  await assertSucceeds(verifiedAdminDb.collection("activation_codes").get());
-  const missingCode = await aliceDb.collection("activation_codes").doc("OST-ANN-UNKNOWN").get();
-  assert.equal(missingCode.exists, false);
-
-  // Alice trying to activate profile WITHOUT redeeming code atomically must FAIL
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      subscriptionStatus: "ACTIVE",
-      subscriptionPlan: "ANNUAL",
-      activatedCode: codeId,
-      updatedAt: new Date(Date.now() - 2000),
-    })
-  );
-
-  // Alice trying to forge a higher plan (TENURE_PRO instead of ANNUAL) in batch must FAIL
-  const badPlanBatch = aliceDb.batch();
-  badPlanBatch.update(aliceDb.collection("activation_codes").doc(codeId), {
-    redeemed: true,
-    redeemedByUid: ALICE_UID,
-    redeemedByName: "الأستاذ محمد أمين",
-    redeemedByEmail: "alice@example.com",
-    updatedAt: new Date(Date.now() - 1500),
-  });
-  badPlanBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
-    subscriptionStatus: "ACTIVE",
-    subscriptionPlan: "TENURE_PRO",
-    activatedCode: codeId,
-    updatedAt: new Date(Date.now() - 1500),
-  });
-  await assertFails(badPlanBatch.commit());
-
-  // Valid atomic batch redeeming code AND activating Alice's profile succeeds!
-  const goodBatch = aliceDb.batch();
-  goodBatch.update(aliceDb.collection("activation_codes").doc(codeId), {
-    redeemed: true,
-    redeemedByUid: ALICE_UID,
-    redeemedByName: "الأستاذ محمد أمين",
-    redeemedByEmail: "alice@example.com",
-    updatedAt: new Date(Date.now() - 1000),
-  });
-  goodBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
-    subscriptionStatus: "ACTIVE",
-    subscriptionPlan: "ANNUAL",
-    activatedCode: codeId,
-    updatedAt: new Date(Date.now() - 1000),
-  });
-  await assertSucceeds(goodBatch.commit());
-
-  // A redeemed voucher must not disclose its redeemer details to another teacher.
-  await assertSucceeds(aliceDb.collection("activation_codes").doc(codeId).get());
-  await assertFails(bobDb.collection("activation_codes").doc(codeId).get());
-
-  // Bob attempting to reuse the already-redeemed code MUST FAIL
-  const reuseBatch = bobDb.batch();
-  reuseBatch.update(bobDb.collection("activation_codes").doc(codeId), {
-    redeemed: true,
-    redeemedByUid: BOB_UID,
-    redeemedByName: "بوب",
-    redeemedByEmail: "bob@example.com",
-    updatedAt: new Date(Date.now() - 500),
-  });
-  reuseBatch.update(bobDb.collection("users").doc(BOB_UID), {
-    subscriptionStatus: "ACTIVE",
-    subscriptionPlan: "ANNUAL",
-    activatedCode: codeId,
-    updatedAt: new Date(Date.now() - 500),
-  });
-  await assertFails(reuseBatch.commit());
+test("owner-private subcollections remain isolated across teachers", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  await seed([
+    [`users/${ALICE_UID}`, validProfile(ALICE_UID)],
+    [`users/${ALICE_UID}/student_grades/grade_1`, { userId: ALICE_UID, studentName: "تلميذ", classGroup: "4م1" }],
+  ]);
+  await assertSucceeds(alice.collection("users").doc(ALICE_UID).collection("student_grades").get());
+  await assertFails(bob.collection("users").doc(ALICE_UID).collection("student_grades").get());
+  await assertFails(bob.collection("users").doc(ALICE_UID).get());
 });

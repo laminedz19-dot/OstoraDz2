@@ -65,7 +65,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             }
         }
     } catch (e: Exception) {
-        Log.e(TAG, "Failed to initialize Firebase App Check", e)
+        Log.e(TAG, "Failed to initialize Firebase App Check (${e::class.simpleName})")
         if (!BuildConfig.DEBUG) {
             throw IllegalStateException("Firebase App Check must be configured for release builds.", e)
         }
