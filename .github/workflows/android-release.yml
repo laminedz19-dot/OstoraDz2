@@ -38,10 +38,10 @@ jobs:
           echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > my-upload-key.jks
 
       - name: Prepare .env file
+        env:
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
-          if [ ! -f .env ] && [ -f .env.example ]; then
-            cp .env.example .env
-          fi
+          printf 'GOOGLE_WEB_CLIENT_ID=%s\n' "${GOOGLE_WEB_CLIENT_ID:-}" > .env
 
       - name: Grant execute permission for gradlew
         run: chmod +x ./gradlew
