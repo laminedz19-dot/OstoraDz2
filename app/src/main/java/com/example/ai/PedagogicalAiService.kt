@@ -67,7 +67,7 @@ data class ScannedExerciseResult(
     val feedback: String
 )
 
-class PedagogicalAiService {
+class PedagogicalAiService(private val supabase: SupabaseAiClient? = null) {
 
     private val systemPrompt = content {
         text(
@@ -241,6 +241,41 @@ class PedagogicalAiService {
         )
     }
 
+    private val proxySystemText = """
+            أنت مفتش ومكوّن خبير في مادة الرياضيات للتعليم المتوسط بالجزائر (منهاج الجيل الثاني: 1م، 2م، 3م، 4م).
+            تكتب جميع المذكرات والفروض والاختبارات والحلول النموذجية باللغة العربية الفصحى السليمة ومن اليمين إلى اليسار (RTL) وبدقة رياضية عالية دون استعمال رموز ماركداون مثل ** أو ## أو ``` .
+            استعمل الرموز الرياضية الواضحة مثل: √ و ² و ³ و × و ÷ و ≠ و ≤ و ≥ و ⊥ و // و PGCD و cos و sin و tan.
+            التزم بالهيكلة الرسمية لمذكرة الرياضيات للجيل الثاني لوزارة التربية الوطنية الجزائرية:
+            1) الكفاءة المستهدفة ومؤشراتها،
+            2) الصعوبات المتوقعة المستخلصة من المنهاج الرسمي ودليل الأستاذ والوثيقة المرافقة وسبل معالجتها، وبجانبها يساراً الوسائل الديداكتيكية المستعملة في الحصة (توضعان مباشرة تحت الكفاءة المستهدفة)،
+            3) مراحل سير الدرس الأربع (التهيئة، الوضعية التعلمية البنائية، الحوصلة وإرساء المورد، الاستثمار والتطبيق) مع إرفاق كل مرحلة بعمود خاص بالتقويم يحتوي على أسئلة تقويمية دقيقة،
+            4) الملاحظات والتوجيهات البيداغوجية (المكتسبات القبلية والتوجيهات التنظيمية).
+            """.trimIndent()
+
+    private suspend fun generateViaSupabase(
+        prompt: String, schema: ProxySchema, maxTokens: Int, bitmap: Bitmap? = null,
+        onProgressChars: (Int) -> Unit
+    ): String {
+        val client = requireNotNull(supabase)
+        suspend fun run(model: String): String =
+            client.generate(model, prompt, proxySystemText, schema, maxTokens, bitmap)
+        val result = try {
+            withTimeout(PRIMARY_TIMEOUT_MS) { run(PRIMARY_MODEL) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            withTimeout(FALLBACK_TIMEOUT_MS) { run(FALLBACK_MODEL) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val transient = e is java.io.IOException ||
+                Regex("\\b(?:429|502|503|504)\\b").containsMatchIn(e.message.orEmpty())
+            if (!transient) throw e
+            withTimeout(FALLBACK_TIMEOUT_MS) { run(FALLBACK_MODEL) }
+        }
+        if (result.isNotEmpty()) onProgressChars(result.length)
+        return result
+    }
+
     private fun isTransientAiFailure(e: Exception): Boolean {
         if (e is RequestTimeoutException || e is QuotaExceededException) {
             return true
@@ -314,7 +349,7 @@ class PedagogicalAiService {
             7. الملاحظات والتوجيهات البيداغوجية (pedagogicalNotes): حدّد المكتسبات القبلية والتوجيهات التنظيمية للحصة.
         """.trimIndent()
 
-        val jsonText = runWithFallback(primaryNoteModel, fallbackNoteModel) { model ->
+        val jsonText = if (supabase != null) generateViaSupabase(prompt = prompt, schema = ProxySchemas.lessonNoteSchema, maxTokens = 5120, onProgressChars = onProgressChars) else runWithFallback(primaryNoteModel, fallbackNoteModel) { model ->
             val buffer = StringBuilder()
             model.generateContentStream(prompt).collect { chunk ->
                 val delta = chunk.text
@@ -381,7 +416,7 @@ class PedagogicalAiService {
             3) المعالجة البيداغوجية المقترحة: قدّم إجراءات عملية وأمثلة مضادة لتذليل كل صعوبة أثناء الحصة.
         """.trimIndent()
 
-        val jsonText = runWithFallback(primaryDifficultiesModel, fallbackDifficultiesModel) { model ->
+        val jsonText = if (supabase != null) generateViaSupabase(prompt = prompt, schema = ProxySchemas.expectedDifficultiesSchema, maxTokens = 3072, onProgressChars = onProgressChars) else runWithFallback(primaryDifficultiesModel, fallbackDifficultiesModel) { model ->
             val buffer = StringBuilder()
             model.generateContentStream(prompt).collect { chunk ->
                 val delta = chunk.text
@@ -431,7 +466,7 @@ class PedagogicalAiService {
             تأكد من صحة جميع الحسابات الرياضية 100%، وأدرج في خانة solution التصحيح النموذجي المفصل مع توزيع العلامات الجزئية مثل (0.5 ن)، (1 ن) لكل خطوة.
         """.trimIndent()
 
-        val jsonText = runWithFallback(primaryAssessmentModel, fallbackAssessmentModel) { model ->
+        val jsonText = if (supabase != null) generateViaSupabase(prompt = prompt, schema = ProxySchemas.assessmentSchema, maxTokens = 6144, onProgressChars = onProgressChars) else runWithFallback(primaryAssessmentModel, fallbackAssessmentModel) { model ->
             val buffer = StringBuilder()
             model.generateContentStream(prompt).collect { chunk ->
                 val delta = chunk.text
@@ -509,7 +544,7 @@ class PedagogicalAiService {
             أدرج في خانة solution الحل المفصل مع تنبيهات حول الأخطاء الشائعة وطريقة مرافقة التلاميذ المتعثرين.
         """.trimIndent()
 
-        val jsonText = runWithFallback(primaryAssessmentModel, fallbackAssessmentModel) { model ->
+        val jsonText = if (supabase != null) generateViaSupabase(prompt = prompt, schema = ProxySchemas.assessmentSchema, maxTokens = 6144, onProgressChars = onProgressChars) else runWithFallback(primaryAssessmentModel, fallbackAssessmentModel) { model ->
             val buffer = StringBuilder()
             model.generateContentStream(prompt).collect { chunk ->
                 val delta = chunk.text
@@ -585,7 +620,7 @@ class PedagogicalAiService {
             text(instruction)
         }
 
-        val jsonText = runWithFallback(primaryScanModel, fallbackScanModel) { model ->
+        val jsonText = if (supabase != null) generateViaSupabase(prompt = instruction, schema = ProxySchemas.scanExerciseSchema, maxTokens = 4096, bitmap = scaledBitmap, onProgressChars = onProgressChars) else runWithFallback(primaryScanModel, fallbackScanModel) { model ->
             val buffer = StringBuilder()
             model.generateContentStream(inputContent).collect { chunk ->
                 val delta = chunk.text

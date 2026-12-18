@@ -1,4 +1,5 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.util.Properties
 
 plugins {
   alias(libs.plugins.android.application)
@@ -8,11 +9,22 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+val localProperties = Properties().apply {
+    rootProject.file(".env").takeIf { it.isFile }?.inputStream()?.use { load(it) }
+}
+val googleWebClientId = (providers.environmentVariable("GOOGLE_WEB_CLIENT_ID").orNull
+    ?: localProperties.getProperty("GOOGLE_WEB_CLIENT_ID", ""))
+    .trim().removeSurrounding("\"")
+val googleWebClientIdLiteral = "\"" + googleWebClientId
+    .replace("\\", "\\\\").replace("\"", "\\\"")
+    .replace("\n", "\\n").replace("\r", "\\r") + "\""
+
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
+    buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", googleWebClientIdLiteral)
     applicationId = "com.aistudio.ostoradz.kmpqrz"
     minSdk = 24
     targetSdk = 36
@@ -76,6 +88,7 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("GOOGLE_WEB_CLIENT_ID")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
@@ -107,6 +120,8 @@ dependencies {
   // implementation(libs.androidx.room.runtime)
   // implementation(libs.coil.compose)
   // implementation(libs.converter.moshi)
+  implementation(libs.moshi.kotlin)
+  implementation(libs.okhttp)
   implementation(libs.firebase.ai)
   implementation(libs.firebase.firestore)
   implementation(libs.firebase.auth)
