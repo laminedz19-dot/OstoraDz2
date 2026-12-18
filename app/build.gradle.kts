@@ -20,6 +20,27 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    val googleWebClientId = System.getenv("GOOGLE_WEB_CLIENT_ID")
+      ?.trim()
+      ?.takeIf { it.isNotEmpty() }
+      ?: rootProject.file(".env")
+        .takeIf { it.isFile }
+        ?.readLines()
+        ?.firstNotNullOfOrNull { line ->
+          val entry = line.trim()
+          when {
+            entry.startsWith("GOOGLE_WEB_CLIENT_ID=") ->
+              entry.substringAfter('=').trim().trim('"').takeIf { it.isNotEmpty() }
+            else -> null
+          }
+        }
+      ?: ""
+    val escapedGoogleWebClientId = googleWebClientId
+      .replace("\\", "\\\\")
+      .replace("\"", "\\\"")
+      .replace("\n", "\\n")
+    buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$escapedGoogleWebClientId\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -76,6 +97,7 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("GOOGLE_WEB_CLIENT_ID")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
