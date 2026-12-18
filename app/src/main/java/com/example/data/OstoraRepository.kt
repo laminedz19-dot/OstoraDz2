@@ -23,20 +23,23 @@ class OstoraRepository(
     private val auth: FirebaseAuth = Firebase.auth,
     private val academicStore: SupabaseAcademicStore? = null,
     private val profileStore: SupabaseProfileStore? = null,
-    private val paymentStore: SupabasePaymentConfigStore? = null
+    private val paymentStore: SupabasePaymentConfigStore? = null,
+    private val subscriptionStore: SupabaseSubscriptionRequestStore? = null
 ) {
     constructor(
         context: Context,
         academicStore: SupabaseAcademicStore? = null,
         profileStore: SupabaseProfileStore? = null,
-        paymentStore: SupabasePaymentConfigStore? = null
+        paymentStore: SupabasePaymentConfigStore? = null,
+        subscriptionStore: SupabaseSubscriptionRequestStore? = null
     ) : this(
         FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
         ),
         academicStore = academicStore,
         profileStore = profileStore,
-        paymentStore = paymentStore
+        paymentStore = paymentStore,
+        subscriptionStore = subscriptionStore
     )
 
     companion object {
@@ -296,6 +299,10 @@ class OstoraRepository(
     fun observeMySubscriptionRequests(userId: String): Flow<List<SubscriptionRequest>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Session UID mismatch" }
+        subscriptionStore?.let { store ->
+            emitAll(store.observeMine(uid))
+            return@flow
+        }
         val path = "subscription_requests"
         emitAll(
             db.collection("subscription_requests")
@@ -325,6 +332,10 @@ class OstoraRepository(
         val uid = requireUserId()
         if (!isCurrentUserAdmin()) {
             emit(emptyList())
+            return@flow
+        }
+        subscriptionStore?.let { store ->
+            emitAll(store.observeAll())
             return@flow
         }
         val path = "subscription_requests"
