@@ -22,18 +22,21 @@ class OstoraRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth,
     private val academicStore: SupabaseAcademicStore? = null,
-    private val profileStore: SupabaseProfileStore? = null
+    private val profileStore: SupabaseProfileStore? = null,
+    private val paymentStore: SupabasePaymentConfigStore? = null
 ) {
     constructor(
         context: Context,
         academicStore: SupabaseAcademicStore? = null,
-        profileStore: SupabaseProfileStore? = null
+        profileStore: SupabaseProfileStore? = null,
+        paymentStore: SupabasePaymentConfigStore? = null
     ) : this(
         FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
         ),
         academicStore = academicStore,
-        profileStore = profileStore
+        profileStore = profileStore,
+        paymentStore = paymentStore
     )
 
     companion object {
@@ -258,6 +261,10 @@ class OstoraRepository(
 
     fun observePaymentConfig(): Flow<PaymentConfig> = flow {
         val uid = requireUserId()
+        paymentStore?.let { store ->
+            emitAll(store.observe())
+            return@flow
+        }
         val path = "app_settings/payment_config"
         emitAll(
             db.collection("app_settings").document("payment_config")
@@ -425,6 +432,12 @@ class OstoraRepository(
             check(isCurrentUserAdmin()) { "هذه العملية مخصصة للمشرف فقط" }
             val cleanHolder = accountHolder.trim().take(120)
             require(cleanHolder.isNotEmpty()) { "يرجى إدخال اسم صاحب الحساب" }
+
+            paymentStore?.let { store ->
+                store.save(cleanHolder, ccpAccount.trim().take(60), baridiMobRip.trim().take(60),
+                    supportContact.trim().take(160))
+                return Result.success(Unit)
+            }
 
             db.collection("app_settings").document("payment_config")
                 .set(
