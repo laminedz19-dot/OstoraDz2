@@ -1542,7 +1542,7 @@ class OstoraRepository(
             val uid = requireUserId()
             val col = userDocRef(uid).collection("student_grades")
             var saved = 0
-            grades.take(120).chunked(40).forEach { chunk ->
+            grades.chunked(40).forEach { chunk ->
                 val batch = db.batch()
                 chunk.forEach { g ->
                     val cleanName = g.studentName.trim().take(100)
