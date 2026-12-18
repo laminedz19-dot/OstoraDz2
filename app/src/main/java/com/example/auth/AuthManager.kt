@@ -29,6 +29,7 @@ object AuthManager {
     private const val TAG = "Auth"
     private const val PREFS_NAME = "ostoradz_auth_prefs"
     private const val KEY_EXPLICIT_SIGN_OUT = "explicit_sign_out"
+    private const val UNCONFIGURED_GOOGLE_CLIENT_ID = "not-configured"
 
     private tailrec fun Context?.findActivity(): Activity? = when (this) {
         is Activity -> this
@@ -49,6 +50,9 @@ object AuthManager {
 
     private fun wasExplicitlySignedOut(context: Context): Boolean =
         prefs(context).getBoolean(KEY_EXPLICIT_SIGN_OUT, false)
+
+    private fun googleClientIdOrNull(): String? = BuildConfig.GOOGLE_WEB_CLIENT_ID.trim()
+        .takeIf { it.isNotEmpty() && it != UNCONFIGURED_GOOGLE_CLIENT_ID }
 
     fun getConnectedAuthMethods(user: FirebaseUser): List<String> {
         val methods = linkedSetOf<String>()
@@ -84,8 +88,8 @@ object AuthManager {
             onUnauthenticated()
             return
         }
-        val clientId = BuildConfig.GOOGLE_WEB_CLIENT_ID.trim()
-        if (clientId.isEmpty()) {
+        val clientId = googleClientIdOrNull()
+        if (clientId == null) {
             onUnauthenticated()
             return
         }
@@ -128,8 +132,8 @@ object AuthManager {
         onAuthError: (String) -> Unit,
         onAuthCancelled: () -> Unit = {}
     ) {
-        val clientId = BuildConfig.GOOGLE_WEB_CLIENT_ID.trim()
-        if (clientId.isEmpty()) {
+        val clientId = googleClientIdOrNull()
+        if (clientId == null) {
             onAuthError("إعدادات تسجيل الدخول بحساب Google غير مكتملة.")
             return
         }

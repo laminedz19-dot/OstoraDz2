@@ -54,7 +54,10 @@ jobs:
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
-          printf 'GOOGLE_WEB_CLIENT_ID=%s\n' "${GOOGLE_WEB_CLIENT_ID:-}" > .env
+          if [ -z "${GOOGLE_WEB_CLIENT_ID:-}" ]; then
+            echo "::warning::GOOGLE_WEB_CLIENT_ID is unset; Google sign-in will be unavailable."
+          fi
+          printf 'GOOGLE_WEB_CLIENT_ID=%s\n' "${GOOGLE_WEB_CLIENT_ID:-not-configured}" > .env
 
       - name: Grant execute permission for gradlew
         run: chmod +x ./gradlew
