@@ -1,4 +1,5 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.util.Properties
 
 plugins {
   alias(libs.plugins.android.application)
@@ -8,7 +9,7 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
-val localProperties = java.util.Properties().apply {
+val localProperties = Properties().apply {
     rootProject.file(".env").takeIf { it.isFile }?.inputStream()?.use { load(it) }
 }
 val googleWebClientId = (providers.environmentVariable("GOOGLE_WEB_CLIENT_ID").orNull
