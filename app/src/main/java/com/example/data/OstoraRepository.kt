@@ -21,13 +21,19 @@ import kotlinx.coroutines.tasks.await
 class OstoraRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth,
-    private val academicStore: SupabaseAcademicStore? = null
+    private val academicStore: SupabaseAcademicStore? = null,
+    private val profileStore: SupabaseProfileStore? = null
 ) {
-    constructor(context: Context, academicStore: SupabaseAcademicStore? = null) : this(
+    constructor(
+        context: Context,
+        academicStore: SupabaseAcademicStore? = null,
+        profileStore: SupabaseProfileStore? = null
+    ) : this(
         FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
         ),
-        academicStore = academicStore
+        academicStore = academicStore,
+        profileStore = profileStore
     )
 
     companion object {
@@ -48,6 +54,10 @@ class OstoraRepository(
     fun observeProfile(userId: String): Flow<TeacherProfile?> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Session UID mismatch" }
+        profileStore?.let { store ->
+            emitAll(store.observe(uid))
+            return@flow
+        }
         val path = "users/$uid"
         emitAll(
             userDocRef(uid).snapshots()
@@ -80,6 +90,10 @@ class OstoraRepository(
             ?: return Result.failure(IllegalStateException("المستخدم غير مسجل الدخول."))
         val path = "users/$uid"
         return try {
+            profileStore?.let { store ->
+                requireNotNull(store.get(uid)) { "Supabase profile has not been initialized" }
+                return Result.success(Unit)
+            }
             val docRef = userDocRef(uid)
             val snap = docRef.get().await()
             if (!snap.exists()) {
@@ -143,6 +157,10 @@ class OstoraRepository(
             val cleanYear = academicYear.trim().ifBlank { "2026 / 2027" }.take(30)
             val cleanLevels = taughtLevels.filter { it in listOf("1AM", "2AM", "3AM", "4AM") }.distinct().take(4)
 
+            profileStore?.let { store ->
+                store.saveHeader(uid, cleanName, cleanWilaya, cleanSchool, cleanYear, cleanLevels)
+                return Result.success(Unit)
+            }
             val docRef = userDocRef(uid)
             path = docRef.path
             val snap = docRef.get().await()
@@ -191,6 +209,10 @@ class OstoraRepository(
             val docRef = userDocRef(uid)
             path = docRef.path
             val safeList = completedResources.distinct().take(200)
+            profileStore?.let { store ->
+                store.updateCompletedResources(uid, safeList)
+                return Result.success(Unit)
+            }
             docRef.update(
                 mapOf(
                     "completedResources" to safeList,
@@ -213,6 +235,10 @@ class OstoraRepository(
             val docRef = userDocRef(uid)
             path = docRef.path
             val safeList = checklist.distinct().take(30)
+            profileStore?.let { store ->
+                store.updateTenureChecklist(uid, safeList)
+                return Result.success(Unit)
+            }
             docRef.update(
                 mapOf(
                     "tenureChecklist" to safeList,
