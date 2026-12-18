@@ -69,7 +69,8 @@ fun AttendanceTab(
     records: List<AttendanceRecord>,
     onSaveRecord: (AttendanceRecord, () -> Unit) -> Unit,
     onDeleteRecord: (String) -> Unit,
-    onSyncToGradebook: (AttendanceRecord) -> Unit
+    onSyncToGradebook: (AttendanceRecord) -> Unit,
+    onSyncAllToGradebook: (List<AttendanceRecord>) -> Unit = {}
 ) {
     var selectedTerm by remember { mutableStateOf(AcademicTerm.T1.code) }
     var selectedClass by remember { mutableStateOf<String?>(null) }
@@ -185,6 +186,20 @@ fun AttendanceTab(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
                             )
+                        }
+                        if (filtered.isNotEmpty()) {
+                            Spacer(Modifier.height(4.dp))
+                            Button(
+                                onClick = { onSyncAllToGradebook(filtered) },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("sync_all_attendance_gradebook_btn")
+                            ) {
+                                Icon(Icons.Rounded.SyncAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("ترحيل القسم كاملاً لدفتر التنقيط (${filtered.size})")
+                            }
                         }
                     }
                 }

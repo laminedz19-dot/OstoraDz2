@@ -1,15 +1,18 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,7 +30,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Article
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
@@ -35,11 +40,15 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -57,7 +66,9 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -66,30 +77,41 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
 import androidx.compose.ui.focus.onFocusChanged
 import com.example.ui.components.MathSymbolToolbar
 import com.example.data.AcademicTerm
 import com.example.data.AlgerianCurriculumCatalog
+import com.example.data.AssessmentDoc
+import com.example.data.AssessmentType
 import com.example.data.DiagnosticAndLaunchCatalog
+import com.example.data.ExerciseItem
 import com.example.data.GeometryFigureParser
 import com.example.data.LessonNote
 import com.example.data.MathLevel
+import com.example.data.MisconceptionsAndStatsCatalog
 import com.example.data.NoteTemplateStyle
 import com.example.data.PdfExportHelper
 import com.example.data.RevisionAndTenureCatalog
+import com.example.data.SignatureHelper
 import com.example.data.StarterNoteTemplate
 import com.example.data.TeacherProfile
 import com.example.data.WordDocxExportHelper
 import com.example.data.toLessonNote
+import com.example.ui.AiGenerationState
 import com.example.ui.components.GeometryFigureCanvas
+import com.example.ui.components.MathText
 import com.example.ui.components.GeometrySketcherDialog
+import com.example.ui.components.LessonStageTimerBar
+import com.example.ui.components.SignaturePreviewCanvas
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -97,19 +119,31 @@ fun LessonNotesScreen(
     notes: List<LessonNote>,
     profile: TeacherProfile?,
     isProActive: Boolean,
+    teacherSignatureData: String = "",
+    initialSectionTab: Int = 0,
     pendingTemplate: StarterNoteTemplate?,
     onConsumePendingTemplate: () -> Unit,
     pendingAiNote: LessonNote? = null,
     onConsumePendingAiNote: () -> Unit = {},
     onOpenAiGenerator: () -> Unit = {},
+    difficultiesAiState: AiGenerationState = AiGenerationState.Idle,
+    onResetDifficultiesAiState: () -> Unit = {},
+    onSuggestDifficulties: (MathLevel, AcademicTerm, String, String, String, (String) -> Unit) -> Unit = { _, _, _, _, _, _ -> },
     onSaveNote: (LessonNote, () -> Unit) -> Unit,
     onImportTemplates: (List<StarterNoteTemplate>) -> Unit,
     onDeleteNote: (String) -> Unit,
+    onCreateRemedialAssessment: (AssessmentDoc) -> Unit = {},
+    onConvertToAssessment: (AssessmentDoc) -> Unit = {},
     onRequirePro: () -> Unit,
     onMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
-    var notesSectionTab by remember { mutableIntStateOf(0) } // 0 = Notes & Templates, 1 = Launch Situations
+    val signatureBitmap = remember(teacherSignatureData) {
+        SignatureHelper.renderSignatureBitmap(teacherSignatureData)
+    }
+    var singlePageA4 by remember { mutableStateOf(false) }
+    var notesSectionTab by remember(initialSectionTab) { mutableIntStateOf(initialSectionTab) } // 0 = Notes, 1 = Launch, 2 = Revisions, 3 = Misconceptions
+    var expandedMisconceptionId by remember { mutableStateOf<String?>(null) }
     var selectedLevelFilter by remember { mutableStateOf<String?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var editingNote by remember { mutableStateOf<LessonNote?>(null) }
@@ -118,22 +152,46 @@ fun LessonNotesScreen(
     val teacherName = profile?.fullName?.ifBlank { "أستاذ الرياضيات" } ?: "أستاذ الرياضيات"
     val schoolName = profile?.schoolName?.ifBlank { "متوسطة نموذجية" } ?: "متوسطة نموذجية"
 
+    val buildDuplicatedNote: (LessonNote) -> LessonNote = { src ->
+        val nextNum = suggestNextNoteNumber(notes, src.level, src.domain)
+        src.copy(
+            id = "",
+            userId = "",
+            noteNumber = nextNum,
+            resourceTitle = if (src.resourceTitle.isBlank()) "" else "${src.resourceTitle} (نسخة)",
+            createdAt = null,
+            updatedAt = null
+        )
+    }
+
     if (pendingTemplate != null && editingNote == null) {
-        editingNote = pendingTemplate.toLessonNote()
+        val raw = pendingTemplate.toLessonNote()
+        editingNote = if (raw.noteNumber.isBlank()) {
+            raw.copy(noteNumber = suggestNextNoteNumber(notes, raw.level, raw.domain))
+        } else raw
         onConsumePendingTemplate()
     }
 
     if (pendingAiNote != null && editingNote == null) {
-        editingNote = pendingAiNote
+        editingNote = if (pendingAiNote.noteNumber.isBlank()) {
+            pendingAiNote.copy(noteNumber = suggestNextNoteNumber(notes, pendingAiNote.level, pendingAiNote.domain))
+        } else pendingAiNote
         onConsumePendingAiNote()
     }
 
     if (editingNote != null) {
         LessonNoteEditorScreen(
             initialNote = editingNote!!,
+            allNotes = notes,
             profile = profile,
-            onBack = { editingNote = null },
+            difficultiesAiState = difficultiesAiState,
+            onSuggestDifficulties = onSuggestDifficulties,
+            onBack = {
+                onResetDifficultiesAiState()
+                editingNote = null
+            },
             onSave = { updated ->
+                onResetDifficultiesAiState()
                 onSaveNote(updated) { editingNote = null }
             }
         )
@@ -144,11 +202,24 @@ fun LessonNotesScreen(
         LessonNotePreviewScreen(
             note = previewingNote!!,
             profile = profile,
+            teacherSignatureData = teacherSignatureData,
+            singlePageA4 = singlePageA4,
+            onToggleSinglePageA4 = { singlePageA4 = it },
             onBack = { previewingNote = null },
             onEdit = {
                 val target = previewingNote
                 previewingNote = null
                 editingNote = target
+            },
+            onDuplicate = {
+                val dup = buildDuplicatedNote(previewingNote!!)
+                previewingNote = null
+                editingNote = dup
+            },
+            onConvertToHomework = {
+                val doc = convertLessonNoteToAssessment(previewingNote!!)
+                previewingNote = null
+                onConvertToAssessment(doc)
             },
             onSaveCopy = if (previewingNote!!.id.isBlank()) {
                 {
@@ -157,17 +228,42 @@ fun LessonNotesScreen(
             } else null,
             onExportPdf = {
                 if (isProActive) {
-                    PdfExportHelper.exportAndShareLessonNote(context, previewingNote!!, profile)
-                        .onFailure { onMessage("تعذر تصدير ملف PDF: ${it.localizedMessage}") }
+                    PdfExportHelper.exportAndShareLessonNote(
+                        context = context,
+                        note = previewingNote!!,
+                        profile = profile,
+                        singlePageA4 = singlePageA4,
+                        signatureBitmap = signatureBitmap,
+                        printDirectly = false
+                    ).onFailure { onMessage("تعذر تصدير ملف PDF: ${it.localizedMessage}") }
                 } else {
                     onMessage("تصدير PDF الاحترافي متاح لمشتركي OstoraDz Pro")
                     onRequirePro()
                 }
             },
+            onPrintPdf = {
+                if (isProActive) {
+                    PdfExportHelper.exportAndShareLessonNote(
+                        context = context,
+                        note = previewingNote!!,
+                        profile = profile,
+                        singlePageA4 = singlePageA4,
+                        signatureBitmap = signatureBitmap,
+                        printDirectly = true
+                    ).onFailure { onMessage("تعذر الطباعة المباشرة: ${it.localizedMessage}") }
+                } else {
+                    onMessage("الطباعة المباشرة متاحة لمشتركي OstoraDz Pro")
+                    onRequirePro()
+                }
+            },
             onExportWord = {
                 if (isProActive) {
-                    WordDocxExportHelper.exportAndShareLessonNoteDocx(context, previewingNote!!, profile)
-                        .onFailure { onMessage("تعذر تصدير ملف Word: ${it.localizedMessage}") }
+                    WordDocxExportHelper.exportAndShareLessonNoteDocx(
+                        context = context,
+                        note = previewingNote!!,
+                        profile = profile,
+                        signatureBitmap = signatureBitmap
+                    ).onFailure { onMessage("تعذر تصدير ملف Word: ${it.localizedMessage}") }
                 } else {
                     onMessage("تصدير Word (.docx) الاحترافي متاح لمشتركي OstoraDz Pro")
                     onRequirePro()
@@ -206,6 +302,18 @@ fun LessonNotesScreen(
                 sheet.title.contains(searchQuery, ignoreCase = true) ||
                 sheet.domain.contains(searchQuery, ignoreCase = true) ||
                 sheet.keyRules.any { it.contains(searchQuery, ignoreCase = true) }
+            matchesLevel && matchesSearch
+        }
+    }
+
+    val filteredMisconceptions = remember(selectedLevelFilter, searchQuery) {
+        MisconceptionsAndStatsCatalog.misconceptions.filter { item ->
+            val matchesLevel = selectedLevelFilter == null || item.level.code == selectedLevelFilter
+            val matchesSearch = searchQuery.isBlank() ||
+                item.errorTitle.contains(searchQuery, ignoreCase = true) ||
+                item.sequenceTitle.contains(searchQuery, ignoreCase = true) ||
+                item.pedagogicalDiagnosis.contains(searchQuery, ignoreCase = true) ||
+                item.remediationActivity.contains(searchQuery, ignoreCase = true)
             matchesLevel && matchesSearch
         }
     }
@@ -289,23 +397,31 @@ fun LessonNotesScreen(
                         SegmentedButton(
                             selected = notesSectionTab == 0,
                             onClick = { notesSectionTab = 0 },
-                            shape = SegmentedButtonDefaults.itemShape(0, 3)
+                            shape = SegmentedButtonDefaults.itemShape(0, 4)
                         ) {
                             Text("المذكرات", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
                         }
                         SegmentedButton(
                             selected = notesSectionTab == 1,
                             onClick = { notesSectionTab = 1 },
-                            shape = SegmentedButtonDefaults.itemShape(1, 3)
+                            shape = SegmentedButtonDefaults.itemShape(1, 4)
                         ) {
                             Text("الوضعيات", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
                         }
                         SegmentedButton(
                             selected = notesSectionTab == 2,
                             onClick = { notesSectionTab = 2 },
-                            shape = SegmentedButtonDefaults.itemShape(2, 3)
+                            shape = SegmentedButtonDefaults.itemShape(2, 4)
                         ) {
-                            Text("ملخصات المراجعة", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                            Text("ملخصات", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                        }
+                        SegmentedButton(
+                            selected = notesSectionTab == 3,
+                            onClick = { notesSectionTab = 3 },
+                            shape = SegmentedButtonDefaults.itemShape(3, 4),
+                            modifier = Modifier.testTag("notes_tab_misconceptions")
+                        ) {
+                            Text("أخطاء شائعة", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
@@ -320,6 +436,7 @@ fun LessonNotesScreen(
                             when (notesSectionTab) {
                                 1 -> "ابحث في الوضعيات الانطلاقية..."
                                 2 -> "ابحث في ملخصات المراجعة والقوانين..."
+                                3 -> "ابحث في بنك الأخطاء الشائعة ومعالجتها..."
                                 else -> "ابحث بالمورد المعرفي أو المقطع..."
                             }
                         )
@@ -600,6 +717,17 @@ fun LessonNotesScreen(
                         }
                     }
                 }
+            } else if (notesSectionTab == 3) {
+                misconceptionsBankItems(
+                    context = context,
+                    filtered = filteredMisconceptions,
+                    expandedId = expandedMisconceptionId,
+                    onToggleExpand = { id ->
+                        expandedMisconceptionId = if (expandedMisconceptionId == id) null else id
+                    },
+                    onCreateRemedialAssessment = onCreateRemedialAssessment,
+                    onMessage = onMessage
+                )
             } else {
             // Curated Best 2nd-Generation Algerian Pedagogical Notes Library
             if (filteredTemplates.isNotEmpty()) {
@@ -799,10 +927,16 @@ fun LessonNotesScreen(
                         teacherName = teacherName,
                         onPreview = { previewingNote = note },
                         onEdit = { editingNote = note },
+                        onDuplicate = { editingNote = buildDuplicatedNote(note) },
                         onExportPdf = {
                             if (isProActive) {
-                                PdfExportHelper.exportAndShareLessonNote(context, note, profile)
-                                    .onFailure { onMessage("تعذر تصدير PDF: ${it.localizedMessage}") }
+                                PdfExportHelper.exportAndShareLessonNote(
+                                    context = context,
+                                    note = note,
+                                    profile = profile,
+                                    singlePageA4 = singlePageA4,
+                                    signatureBitmap = signatureBitmap
+                                ).onFailure { onMessage("تعذر تصدير PDF: ${it.localizedMessage}") }
                             } else {
                                 onMessage("تصدير PDF الاحترافي متاح لمشتركي OstoraDz Pro")
                                 onRequirePro()
@@ -816,7 +950,19 @@ fun LessonNotesScreen(
         }
 
         FloatingActionButton(
-            onClick = { editingNote = LessonNote() },
+            onClick = {
+                val lvl = selectedLevelFilter ?: MathLevel.AM4.code
+                val nextNum = suggestNextNoteNumber(notes, lvl, "أنشطة عددية")
+                val defaultEvals = LessonNote.defaultStageEvaluations("الدرس الجديد", "أنشطة عددية")
+                editingNote = LessonNote(
+                    level = lvl,
+                    noteNumber = nextNum,
+                    warmUpEval = defaultEvals.warmUp,
+                    discoveryEval = defaultEvals.discovery,
+                    summaryEval = defaultEvals.summary,
+                    applicationEval = defaultEvals.application
+                )
+            },
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier
@@ -838,6 +984,7 @@ private fun LessonNoteCard(
     teacherName: String,
     onPreview: () -> Unit,
     onEdit: () -> Unit,
+    onDuplicate: () -> Unit,
     onExportPdf: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -877,6 +1024,19 @@ private fun LessonNoteCard(
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
+                    }
+                    if (note.noteNumber.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer
+                        ) {
+                            Text(
+                                text = "رقم ${note.noteNumber}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                 }
                 Text(
@@ -919,12 +1079,15 @@ private fun LessonNoteCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     IconButton(onClick = onPreview) {
                         Icon(Icons.Rounded.Visibility, contentDescription = stringResource(R.string.action_preview))
                     }
                     IconButton(onClick = onEdit) {
                         Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.action_edit))
+                    }
+                    IconButton(onClick = onDuplicate) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = "تكرار المذكرة")
                     }
                     IconButton(onClick = onDelete) {
                         Icon(
@@ -955,7 +1118,10 @@ private fun LessonNoteCard(
 @Composable
 private fun LessonNoteEditorScreen(
     initialNote: LessonNote,
+    allNotes: List<LessonNote> = emptyList(),
     profile: TeacherProfile?,
+    difficultiesAiState: AiGenerationState = AiGenerationState.Idle,
+    onSuggestDifficulties: (MathLevel, AcademicTerm, String, String, String, (String) -> Unit) -> Unit = { _, _, _, _, _, _ -> },
     onBack: () -> Unit,
     onSave: (LessonNote) -> Unit
 ) {
@@ -967,31 +1133,50 @@ private fun LessonNoteEditorScreen(
     var templateStyle by remember { mutableStateOf(initialNote.templateStyle) }
     var sequenceTitle by remember { mutableStateOf(initialNote.sequenceTitle) }
     var resourceTitle by remember { mutableStateOf(initialNote.resourceTitle) }
+    var noteNumber by remember { mutableStateOf(initialNote.noteNumber) }
     var durationText by remember { mutableStateOf(initialNote.durationMinutes.toString()) }
     var targetCompetency by remember { mutableStateOf(initialNote.targetCompetency) }
     var warmUpStage by remember { mutableStateOf(initialNote.warmUpStage) }
+    var warmUpEval by remember { mutableStateOf(initialNote.resolvedWarmUpEval()) }
     var discoveryStage by remember { mutableStateOf(initialNote.discoveryStage) }
+    var discoveryEval by remember { mutableStateOf(initialNote.resolvedDiscoveryEval()) }
     var summaryStage by remember { mutableStateOf(initialNote.summaryStage) }
+    var summaryEval by remember { mutableStateOf(initialNote.resolvedSummaryEval()) }
     var applicationStage by remember { mutableStateOf(initialNote.applicationStage) }
-    var pedagogicalNotes by remember { mutableStateOf(initialNote.pedagogicalNotes) }
+    var applicationEval by remember { mutableStateOf(initialNote.resolvedApplicationEval()) }
+    var expectedDifficulties by remember { mutableStateOf(initialNote.expectedDifficulties) }
+    var teachingTools by remember { mutableStateOf(initialNote.resolvedTeachingTools()) }
+    var pedagogicalNotes by remember { mutableStateOf(initialNote.resolvedPedagogicalNotesWithoutTools()) }
     var activeFieldKey by remember { mutableStateOf("discovery") }
 
     val activeFieldLabel = when (activeFieldKey) {
         "competency" -> "الكفاءة المستهدفة"
+        "difficulties" -> "الصعوبات المتوقعة"
+        "tools" -> "الوسائل"
         "warmup" -> "التهيئة والانطلاق"
+        "warmup_eval" -> "تقويم التهيئة"
         "discovery" -> "الوضعية التعلمية"
+        "discovery_eval" -> "تقويم الوضعية التعلمية"
         "summary" -> "الحوصلة / المعرفة"
+        "summary_eval" -> "تقويم الحوصلة"
         "application" -> "استثمار وتطبيق"
-        else -> "ملاحظات بيداغوجية"
+        "application_eval" -> "تقويم الاستثمار"
+        else -> "التوجيهات البيداغوجية"
     }
 
     fun insertSymbolIntoActiveField(symbol: String) {
         when (activeFieldKey) {
             "competency" -> targetCompetency += symbol
+            "difficulties" -> expectedDifficulties += symbol
+            "tools" -> teachingTools += symbol
             "warmup" -> warmUpStage += symbol
+            "warmup_eval" -> warmUpEval += symbol
             "discovery" -> discoveryStage += symbol
+            "discovery_eval" -> discoveryEval += symbol
             "summary" -> summaryStage += symbol
+            "summary_eval" -> summaryEval += symbol
             "application" -> applicationStage += symbol
+            "application_eval" -> applicationEval += symbol
             else -> pedagogicalNotes += symbol
         }
     }
@@ -1021,12 +1206,19 @@ private fun LessonNoteEditorScreen(
                                     templateStyle = templateStyle,
                                     sequenceTitle = sequenceTitle,
                                     resourceTitle = resourceTitle,
+                                    noteNumber = noteNumber,
                                     durationMinutes = (durationText.toLongOrNull() ?: 60L).coerceIn(15L, 240L),
                                     targetCompetency = targetCompetency,
                                     warmUpStage = warmUpStage,
+                                    warmUpEval = warmUpEval,
                                     discoveryStage = discoveryStage,
+                                    discoveryEval = discoveryEval,
                                     summaryStage = summaryStage,
+                                    summaryEval = summaryEval,
                                     applicationStage = applicationStage,
+                                    applicationEval = applicationEval,
+                                    expectedDifficulties = expectedDifficulties,
+                                    teachingTools = teachingTools,
                                     pedagogicalNotes = pedagogicalNotes
                                 )
                             )
@@ -1156,13 +1348,32 @@ private fun LessonNoteEditorScreen(
                     .fillMaxWidth()
                     .testTag("note_resource_input")
             )
-            OutlinedTextField(
-                value = durationText,
-                onValueChange = { durationText = it.filter(Char::isDigit).take(3) },
-                label = { Text("المدة الزمنية (بالدقائق)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = noteNumber,
+                    onValueChange = { noteNumber = it.take(24) },
+                    label = { Text("رقم المذكرة") },
+                    placeholder = { Text("مثال: 05") },
+                    trailingIcon = {
+                        IconButton(onClick = { noteNumber = suggestNextNoteNumber(allNotes, level, domain) }) {
+                            Icon(Icons.Rounded.AutoFixHigh, contentDescription = "ترقيم تلقائي")
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier.weight(1.25f)
+                )
+                OutlinedTextField(
+                    value = durationText,
+                    onValueChange = { durationText = it.filter(Char::isDigit).take(3) },
+                    label = { Text("المدة (د)") },
+                    singleLine = true,
+                    modifier = Modifier.weight(0.75f)
+                )
+            }
             OutlinedTextField(
                 value = targetCompetency,
                 onValueChange = { targetCompetency = it },
@@ -1172,46 +1383,223 @@ private fun LessonNoteEditorScreen(
                     .fillMaxWidth()
                     .onFocusChanged { if (it.isFocused) activeFieldKey = "competency" }
             )
+
+            // Expected Difficulties directly under الكفاءة المستهدفة
+            val isSearchingDifficulties = difficultiesAiState is AiGenerationState.Loading
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "الصعوبات المتوقعة (المنهاج • دليل الأستاذ • الوثيقة المرافقة)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "يبحث الذكاء الاصطناعي في المنهاج الرسمي ودليل الأستاذ والوثيقة المرافقة لاستخراج العوائق الديداكتيكية والأخطاء الشائعة لهذا الدرس وسبل معالجتها.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FilledTonalButton(
+                        onClick = {
+                            onSuggestDifficulties(
+                                MathLevel.fromCode(level),
+                                AcademicTerm.fromCode(term),
+                                domain,
+                                sequenceTitle,
+                                resourceTitle
+                            ) { generatedText ->
+                                expectedDifficulties = generatedText
+                            }
+                        },
+                        enabled = !isSearchingDifficulties && (resourceTitle.isNotBlank() || sequenceTitle.isNotBlank()),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ai_suggest_difficulties_button")
+                    ) {
+                        if (isSearchingDifficulties) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            val streamed = (difficultiesAiState as? AiGenerationState.Loading)?.streamedChars ?: 0
+                            Text(
+                                if (streamed > 0) "جاري البحث في المراجع الوزارية ($streamed حرف)..."
+                                else "جاري البحث في المنهاج والدليل والوثيقة المرافقة..."
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("استخراج الصعوبات المتوقعة بالذكاء الاصطناعي")
+                        }
+                    }
+                    if (difficultiesAiState is AiGenerationState.Error) {
+                        Text(
+                            text = difficultiesAiState.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    if (resourceTitle.isBlank() && sequenceTitle.isBlank()) {
+                        Text(
+                            text = "أدخل عنوان المقطع أو المورد المعرفي أعلاه لتفعيل البحث الذكي.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        OutlinedTextField(
+                            value = expectedDifficulties,
+                            onValueChange = { expectedDifficulties = it },
+                            label = { Text("الصعوبات المتوقعة وسبل معالجتها") },
+                            placeholder = { Text("تُملأ تلقائياً من المنهاج والدليل أو يدوياً...") },
+                            minLines = 3,
+                            modifier = Modifier
+                                .weight(1.25f)
+                                .onFocusChanged { if (it.isFocused) activeFieldKey = "difficulties" }
+                                .testTag("note_expected_difficulties_input")
+                        )
+                        OutlinedTextField(
+                            value = teachingTools,
+                            onValueChange = { teachingTools = it },
+                            label = { Text("الوسائل") },
+                            placeholder = { Text("السبورة، الكتاب المدرسي، الأدوات الهندسية...") },
+                            minLines = 3,
+                            modifier = Modifier
+                                .weight(0.95f)
+                                .onFocusChanged { if (it.isFocused) activeFieldKey = "tools" }
+                                .testTag("note_teaching_tools_input")
+                        )
+                    }
+                }
+            }
+
+            FilledTonalButton(
+                onClick = {
+                    val evalBundle = LessonNote.defaultStageEvaluations(
+                        topic = resourceTitle.ifBlank { sequenceTitle },
+                        domain = domain
+                    )
+                    if (warmUpEval.isBlank()) warmUpEval = evalBundle.warmUp
+                    if (discoveryEval.isBlank()) discoveryEval = evalBundle.discovery
+                    if (summaryEval.isBlank()) summaryEval = evalBundle.summary
+                    if (applicationEval.isBlank()) applicationEval = evalBundle.application
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("fill_stage_evals_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Quiz,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("تعبئة أسئلة التقويم للمراحل الأربع تلقائياً")
+            }
+
             OutlinedTextField(
                 value = warmUpStage,
                 onValueChange = { warmUpStage = it },
-                label = { Text("1) التهيئة ووضعية الانطلاق") },
+                label = { Text("1) التهيئة ووضعية الانطلاق — سير الدرس") },
                 minLines = 2,
                 modifier = Modifier
                     .fillMaxWidth()
                     .onFocusChanged { if (it.isFocused) activeFieldKey = "warmup" }
             )
             OutlinedTextField(
+                value = warmUpEval,
+                onValueChange = { warmUpEval = it },
+                label = { Text("تقويم المرحلة 1 (أسئلة تقويمية)") },
+                placeholder = { Text("مثال: ما هو قاسم مشترك للعددين 12 و 18؟") },
+                minLines = 2,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { if (it.isFocused) activeFieldKey = "warmup_eval" }
+            )
+
+            OutlinedTextField(
                 value = discoveryStage,
                 onValueChange = { discoveryStage = it },
-                label = { Text("2) الوضعية التعلمية والبناء") },
+                label = { Text("2) الوضعية التعلمية والبناء — سير الدرس") },
                 minLines = 3,
                 modifier = Modifier
                     .fillMaxWidth()
                     .onFocusChanged { if (it.isFocused) activeFieldKey = "discovery" }
             )
             OutlinedTextField(
+                value = discoveryEval,
+                onValueChange = { discoveryEval = it },
+                label = { Text("تقويم المرحلة 2 (أسئلة تقويمية)") },
+                placeholder = { Text("أسئلة تقويمية تكوينية لمرافقة بناء المفهوم...") },
+                minLines = 2,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { if (it.isFocused) activeFieldKey = "discovery_eval" }
+            )
+
+            OutlinedTextField(
                 value = summaryStage,
                 onValueChange = { summaryStage = it },
-                label = { Text("3) الحوصلة / المعرفة") },
+                label = { Text("3) الحوصلة / المعرفة — سير الدرس") },
                 minLines = 3,
                 modifier = Modifier
                     .fillMaxWidth()
                     .onFocusChanged { if (it.isFocused) activeFieldKey = "summary" }
             )
             OutlinedTextField(
+                value = summaryEval,
+                onValueChange = { summaryEval = it },
+                label = { Text("تقويم المرحلة 3 (أسئلة تقويمية)") },
+                placeholder = { Text("أسئلة سريعة للتأكد من استيعاب القاعدة والخاصية...") },
+                minLines = 2,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { if (it.isFocused) activeFieldKey = "summary_eval" }
+            )
+
+            OutlinedTextField(
                 value = applicationStage,
                 onValueChange = { applicationStage = it },
-                label = { Text("4) استثمار وتطبيق") },
+                label = { Text("4) استثمار وتطبيق — سير الدرس") },
                 minLines = 3,
                 modifier = Modifier
                     .fillMaxWidth()
                     .onFocusChanged { if (it.isFocused) activeFieldKey = "application" }
             )
             OutlinedTextField(
+                value = applicationEval,
+                onValueChange = { applicationEval = it },
+                label = { Text("تقويم المرحلة 4 (أسئلة تقويمية)") },
+                placeholder = { Text("أسئلة التقويم الختامي ومعايير التحقق من الكفاءة...") },
+                minLines = 2,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { if (it.isFocused) activeFieldKey = "application_eval" }
+            )
+
+            OutlinedTextField(
                 value = pedagogicalNotes,
                 onValueChange = { pedagogicalNotes = it },
-                label = { Text("ملاحظات بيداغوجية") },
+                label = { Text("المكتسبات القبلية والتوجيهات البيداغوجية") },
                 minLines = 2,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1222,15 +1610,21 @@ private fun LessonNoteEditorScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun LessonNotePreviewScreen(
     note: LessonNote,
     profile: TeacherProfile?,
+    teacherSignatureData: String = "",
+    singlePageA4: Boolean = false,
+    onToggleSinglePageA4: (Boolean) -> Unit = {},
     onBack: () -> Unit,
     onEdit: () -> Unit,
+    onDuplicate: () -> Unit = {},
+    onConvertToHomework: () -> Unit = {},
     onSaveCopy: (() -> Unit)? = null,
     onExportPdf: () -> Unit,
+    onPrintPdf: () -> Unit = {},
     onExportWord: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -1239,7 +1633,7 @@ private fun LessonNotePreviewScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("معاينة المذكرة البيداغوجية", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = { Text("معاينة المذكرة", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
@@ -1256,6 +1650,12 @@ private fun LessonNotePreviewScreen(
                         ) {
                             Icon(Icons.Rounded.BookmarkAdd, contentDescription = stringResource(R.string.action_save))
                         }
+                    }
+                    IconButton(
+                        onClick = onPrintPdf,
+                        modifier = Modifier.testTag("print_note_button")
+                    ) {
+                        Icon(Icons.Rounded.Print, contentDescription = "طباعة المذكرة")
                     }
                     IconButton(onClick = onEdit) {
                         Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.action_edit))
@@ -1286,99 +1686,467 @@ private fun LessonNotePreviewScreen(
             )
         }
     ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Official Paper Card (الجيل الثاني)
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-                modifier = Modifier.fillMaxWidth()
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            val durations = remember(note.durationMinutes) { note.ministerialStageDurationsMinutes() }
+            val wilaya = profile?.wilaya?.ifBlank { "الجزائر" } ?: "الجزائر"
+            val school = profile?.schoolName?.ifBlank { "متوسطة نموذجية" } ?: "متوسطة نموذجية"
+            val year = profile?.academicYear?.ifBlank { "2026 / 2027" } ?: "2026 / 2027"
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                LessonStageTimerBar(stageDurationsMinutes = durations)
+
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = "الجمهورية الجزائرية الديمقراطية الشعبية\nوزارة التربية الوطنية",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FilterChip(
+                        selected = singlePageA4,
+                        onClick = { onToggleSinglePageA4(!singlePageA4) },
+                        label = {
                             Text(
-                                text = "الأستاذ(ة): $teacherName",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
+                                text = "وضع صفحة واحدة A4 (للتفتيش)",
+                                style = MaterialTheme.typography.labelSmall
                             )
-                            Text(
-                                text = "المتوسطة: ${profile?.schoolName?.ifBlank { "متوسطة نموذجية" } ?: "متوسطة نموذجية"}  •  مديرية التربية: ${profile?.wilaya?.ifBlank { "الجزائر" } ?: "الجزائر"}",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text(
-                                text = "السنة الدراسية: ${profile?.academicYear?.ifBlank { "2026 / 2027" } ?: "2026 / 2027"}  •  النموذج: ${NoteTemplateStyle.fromCode(note.templateStyle).arabicLabel}",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                    }
-
-                    HorizontalDivider()
-
-                    Text(
-                        text = note.resourceTitle,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.primary
+                        },
+                        modifier = Modifier.testTag("single_page_a4_chip")
                     )
-                    Text(
-                        text = "${MathLevel.fromCode(note.level).arabicLabel} • ${AcademicTerm.fromCode(note.term).arabicLabel} • ${note.domain} • ${note.durationMinutes} د",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = note.sequenceTitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-
-                    PreviewSection("الكفاءة المستهدفة", note.targetCompetency)
-                    PreviewSection("1) التهيئة ووضعية الانطلاق", note.warmUpStage)
-                    PreviewSection("2) الوضعية التعلمية والبناء", note.discoveryStage)
-                    PreviewSection("3) الحوصلة / المعرفة", note.summaryStage)
-                    PreviewSection("4) استثمار وتطبيق", note.applicationStage)
-                    PreviewSection("ملاحظات وتوجيهات بيداغوجية", note.pedagogicalNotes)
-
-                    HorizontalDivider()
-
-                    Surface(
+                    FilledTonalButton(
+                        onClick = onDuplicate,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.testTag("duplicate_note_button")
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("تكرار", style = MaterialTheme.typography.labelSmall)
+                    }
+                    FilledTonalButton(
+                        onClick = onConvertToHomework,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.testTag("convert_note_homework_button")
+                    ) {
+                        Icon(Icons.Rounded.Quiz, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("تحويل لواجب/تمارين", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+
+                // Official Algerian Lesson Note Card (الجيل الثاني)
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "إعداد وإمضاء الأستاذ(ة): $teacherName   |   ختم المدير   |   ملاحظة المفتش",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            text = "الجمهورية الجزائرية الديمقراطية الشعبية\nوزارة التربية الوطنية",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(10.dp)
+                            modifier = Modifier.fillMaxWidth()
                         )
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "المذكرة رقم ${note.noteNumber.ifBlank { "......" }} في مادة الرياضيات",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                            )
+                        }
+
+                        // Identity Grid
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                MinisterialMetaRow(
+                                    rightLabel = "مديرية التربية: $wilaya",
+                                    leftLabel = "المؤسسة: $school"
+                                )
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                MinisterialMetaRow(
+                                    rightLabel = "الأستاذ(ة): $teacherName",
+                                    leftLabel = "السنة الدراسية: $year"
+                                )
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                MinisterialMetaRow(
+                                    rightLabel = "الميدان: ${note.domain}",
+                                    leftLabel = "${MathLevel.fromCode(note.level).arabicLabel} • ${AcademicTerm.fromCode(note.term).arabicLabel}"
+                                )
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                MinisterialMetaRow(
+                                    rightLabel = "المقطع: ${note.sequenceTitle}",
+                                    leftLabel = "المدة: ${note.durationMinutes} د • ${NoteTemplateStyle.fromCode(note.templateStyle).arabicLabel}"
+                                )
+                            }
+                        }
+
+                        // Resource Title & Target Competency
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "المورد المعرفي: ${note.resourceTitle}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                if (note.targetCompetency.isNotBlank()) {
+                                    Text(
+                                        text = "الكفاءة المستهدفة: ${note.targetCompetency}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+
+                        // Expected Difficulties (Right) & Teaching Tools (Left - يسار الصعوبات المتوقعة) directly under الكفاءة المستهدفة
+                        val resolvedTools = note.resolvedTeachingTools()
+                        if (note.expectedDifficulties.isNotBlank() || resolvedTools.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(IntrinsicSize.Min)
+                                        ) {
+                                            Text(
+                                                text = "الصعوبات المتوقعة (المنهاج والدليل والوثيقة المرافقة)",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                textAlign = TextAlign.Center,
+                                                modifier = Modifier
+                                                    .weight(0.60f)
+                                                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                                            )
+                                            VerticalDivider(
+                                                modifier = Modifier.fillMaxHeight(),
+                                                color = MaterialTheme.colorScheme.outlineVariant
+                                            )
+                                            Text(
+                                                text = "الوسائل",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                textAlign = TextAlign.Center,
+                                                modifier = Modifier
+                                                    .weight(0.40f)
+                                                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(IntrinsicSize.Min)
+                                    ) {
+                                        Text(
+                                            text = note.expectedDifficulties.ifBlank { "—" },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (note.expectedDifficulties.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier
+                                                .weight(0.60f)
+                                                .fillMaxHeight()
+                                                .padding(8.dp)
+                                        )
+                                        VerticalDivider(
+                                            modifier = Modifier.fillMaxHeight(),
+                                            color = MaterialTheme.colorScheme.outlineVariant
+                                        )
+                                        Text(
+                                            text = resolvedTools.ifBlank { "—" },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (resolvedTools.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier
+                                                .weight(0.40f)
+                                                .fillMaxHeight()
+                                                .padding(8.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // 3-Column RTL Pedagogical Grid: Right = المراحل والمدة, Middle = سير الدرس, Left = التقويم
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(IntrinsicSize.Min)
+                                    ) {
+                                        Text(
+                                            text = "المراحل والمدة",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier
+                                                .weight(0.24f)
+                                                .padding(horizontal = 4.dp, vertical = 7.dp)
+                                        )
+                                        VerticalDivider(
+                                            modifier = Modifier.fillMaxHeight(),
+                                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.35f)
+                                        )
+                                        Text(
+                                            text = "سير الدرس",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier
+                                                .weight(0.46f)
+                                                .padding(horizontal = 4.dp, vertical = 7.dp)
+                                        )
+                                        VerticalDivider(
+                                            modifier = Modifier.fillMaxHeight(),
+                                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.35f)
+                                        )
+                                        Text(
+                                            text = "التقويم",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier
+                                                .weight(0.30f)
+                                                .padding(horizontal = 4.dp, vertical = 7.dp)
+                                        )
+                                    }
+                                }
+                                MinisterialStageRow("1) التهيئة ووضعية الانطلاق", "${durations[0]} د", note.warmUpStage, note.resolvedWarmUpEval())
+                                MinisterialStageRow("2) الوضعية التعلمية والبناء", "${durations[1]} د", note.discoveryStage, note.resolvedDiscoveryEval())
+                                MinisterialStageRow("3) الحوصلة وإرساء المورد", "${durations[2]} د", note.summaryStage, note.resolvedSummaryEval())
+                                MinisterialStageRow("4) الاستثمار والتقويم", "${durations[3]} د", note.applicationStage, note.resolvedApplicationEval())
+                            }
+                        }
+
+                        PreviewSection("المكتسبات القبلية والتوجيهات البيداغوجية", note.resolvedPedagogicalNotesWithoutTools())
+
+                        HorizontalDivider()
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                "الأستاذ(ة): $teacherName",
+                                "تأشيرة المدير(ة)",
+                                "ملاحظة المفتش(ة)"
+                            ).forEachIndexed { idx, visa ->
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = visa,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            textAlign = TextAlign.Center
+                                        )
+                                        if (idx == 0 && teacherSignatureData.isNotBlank()) {
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = Color(0xFFFAFDFB),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(34.dp)
+                                            ) {
+                                                SignaturePreviewCanvas(
+                                                    serializedSignature = teacherSignatureData,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MinisterialMetaRow(rightLabel: String, leftLabel: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = rightLabel,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = leftLabel,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun MinisterialStageRow(
+    stageTitle: String,
+    durationLabel: String,
+    body: String,
+    evaluationQuestions: String = ""
+) {
+    if (body.isBlank() && evaluationQuestions.isBlank()) return
+    val figures = remember(body) { GeometryFigureParser.extractFigures(body) }
+    val cleanBody = remember(body) { GeometryFigureParser.stripFigureTokens(body) }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+    ) {
+        // Rightmost column (RTL): المراحل والمدة
+        Column(
+            modifier = Modifier
+                .weight(0.24f)
+                .fillMaxHeight()
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Text(
+                    text = stageTitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer
+            ) {
+                Text(
+                    text = durationLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+        }
+        VerticalDivider(
+            modifier = Modifier.fillMaxHeight(),
+            color = MaterialTheme.colorScheme.outlineVariant
+        )
+        // Middle column (RTL): سير الدرس
+        Column(
+            modifier = Modifier
+                .weight(0.46f)
+                .fillMaxHeight()
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (cleanBody.isNotBlank()) {
+                MathText(
+                    text = cleanBody,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            figures.forEach { fig ->
+                GeometryFigureCanvas(
+                    spec = fig,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(160.dp)
+                )
+            }
+        }
+        VerticalDivider(
+            modifier = Modifier.fillMaxHeight(),
+            color = MaterialTheme.colorScheme.outlineVariant
+        )
+        // Leftmost column (RTL - يسار سير الدرس): التقويم
+        Column(
+            modifier = Modifier
+                .weight(0.30f)
+                .fillMaxHeight()
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = evaluationQuestions.ifBlank { "—" },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (evaluationQuestions.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -1388,32 +2156,111 @@ private fun PreviewSection(title: String, body: String) {
     if (body.isBlank()) return
     val figures = remember(body) { GeometryFigureParser.extractFigures(body) }
     val cleanBody = remember(body) { GeometryFigureParser.stripFigureTokens(body) }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = MaterialTheme.colorScheme.primary
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-            )
-        }
-        if (cleanBody.isNotBlank()) {
-            Text(
-                text = cleanBody,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
-        figures.forEach { fig ->
-            GeometryFigureCanvas(
-                spec = fig,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(185.dp)
-            )
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.primary
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+            if (cleanBody.isNotBlank()) {
+                Text(
+                    text = cleanBody,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            figures.forEach { fig ->
+                GeometryFigureCanvas(
+                    spec = fig,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(185.dp)
+                )
+            }
         }
     }
 }
+
+private fun suggestNextNoteNumber(
+    notes: List<LessonNote>,
+    levelCode: String,
+    domain: String
+): String {
+    val matching = notes.filter { it.level == levelCode && it.domain == domain }
+        .ifEmpty { notes.filter { it.level == levelCode } }
+    val maxNum = matching.mapNotNull { n ->
+        Regex("\\d+").find(n.noteNumber)?.value?.toIntOrNull()
+    }.maxOrNull() ?: matching.size
+    return String.format(java.util.Locale.US, "%02d", maxNum + 1)
+}
+
+private fun convertLessonNoteToAssessment(note: LessonNote): AssessmentDoc {
+    val exercises = mutableListOf<ExerciseItem>()
+    val resolvedWarmEval = note.resolvedWarmUpEval()
+    val resolvedDiscEval = note.resolvedDiscoveryEval()
+    val resolvedSumEval = note.resolvedSummaryEval()
+    val resolvedAppEval = note.resolvedApplicationEval()
+    if (note.applicationStage.isNotBlank()) {
+        exercises += ExerciseItem(
+            title = "التمرين الأول (استثمار وتطبيق)",
+            points = 8L,
+            statement = note.applicationStage.trim(),
+            solution = resolvedAppEval.ifBlank { note.summaryStage }.trim()
+        )
+    }
+    if (note.discoveryStage.isNotBlank()) {
+        exercises += ExerciseItem(
+            title = "التمرين الثاني (وضعية تطبيقية)",
+            points = 7L,
+            statement = note.discoveryStage.trim(),
+            solution = resolvedDiscEval.ifBlank { note.summaryStage }.trim()
+        )
+    }
+    val extraEval = listOfNotNull(
+        resolvedWarmEval.takeIf { it.isNotBlank() },
+        resolvedSumEval.takeIf { it.isNotBlank() },
+        resolvedAppEval.takeIf { it.isNotBlank() && note.applicationStage.isBlank() }
+    ).joinToString("\n• ")
+    if (extraEval.isNotBlank()) {
+        exercises += ExerciseItem(
+            title = "التمرين الثالث (أسئلة تقويمية ومعالجة)",
+            points = 5L,
+            statement = "• $extraEval",
+            solution = note.expectedDifficulties.ifBlank { note.summaryStage }.trim()
+        )
+    }
+    if (exercises.isEmpty()) {
+        exercises += ExerciseItem(
+            title = "التمرين الأول",
+            points = 20L,
+            statement = "تطبيق حول درس: ${note.resourceTitle.ifBlank { note.sequenceTitle }}",
+            solution = note.summaryStage.trim()
+        )
+    }
+    val totalPts = exercises.sumOf { it.points }.coerceIn(1L, 20L)
+    return AssessmentDoc(
+        title = "واجب منزلي: ${note.resourceTitle.ifBlank { note.sequenceTitle }}",
+        docType = AssessmentType.HOMEWORK.code,
+        level = note.level,
+        term = note.term,
+        durationLabel = "واجب منزلي / 1 ساعة",
+        totalPoints = totalPts,
+        exercises = exercises
+    )
+}
+

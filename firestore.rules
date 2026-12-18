@@ -18,10 +18,9 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isSignedIn() && (
-        (request.auth.token.email == 'laminedz.19@gmail.com' && request.auth.token.email_verified == true) ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return isSignedIn() &&
+        request.auth.token.email == 'laminedz.19@gmail.com' &&
+        request.auth.token.email_verified == true;
     }
 
     function isValidId(id) {
@@ -54,6 +53,10 @@ service cloud.firestore {
 
     function isValidActivityType(activityType) {
       return activityType in ['LESSON', 'GUIDED_WORK', 'TEST', 'REMEDIATION', 'DIAGNOSTIC'];
+    }
+
+    function isValidDifficulty(difficulty) {
+      return difficulty in ['EASY', 'MEDIUM', 'HARD'];
     }
 
     function isValidSubscriptionStatus(status) {
@@ -97,6 +100,9 @@ service cloud.firestore {
              (!('subscriptionStatus' in data) || (data.subscriptionStatus is string && isValidSubscriptionStatus(data.subscriptionStatus))) &&
              (!('subscriptionPlan' in data) || (data.subscriptionPlan is string && isValidSubscriptionPlan(data.subscriptionPlan))) &&
              (!('activatedCode' in data) || (data.activatedCode is string && data.activatedCode.size() <= 40)) &&
+             (!('activatedAt' in data) || isValidTimestamp(data.activatedAt)) &&
+             (!('expiresAt' in data) || data.expiresAt is timestamp) &&
+             (!('trialStartedAt' in data) || isValidTimestamp(data.trialStartedAt)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -111,13 +117,20 @@ service cloud.firestore {
              data.domain is string && data.domain.size() >= 1 && data.domain.size() <= 80 &&
              data.sequenceTitle is string && data.sequenceTitle.size() >= 1 && data.sequenceTitle.size() <= 150 &&
              data.resourceTitle is string && data.resourceTitle.size() >= 1 && data.resourceTitle.size() <= 180 &&
+             (!('noteNumber' in data) || (data.noteNumber is string && data.noteNumber.size() <= 24)) &&
              data.templateStyle is string && isValidTemplateStyle(data.templateStyle) &&
              data.durationMinutes is int && data.durationMinutes >= 15 && data.durationMinutes <= 240 &&
              data.targetCompetency is string && data.targetCompetency.size() <= 500 &&
              data.warmUpStage is string && data.warmUpStage.size() <= 2000 &&
+             (!('warmUpEval' in data) || (data.warmUpEval is string && data.warmUpEval.size() <= 1200)) &&
              data.discoveryStage is string && data.discoveryStage.size() <= 4000 &&
+             (!('discoveryEval' in data) || (data.discoveryEval is string && data.discoveryEval.size() <= 1500)) &&
              data.summaryStage is string && data.summaryStage.size() <= 4000 &&
+             (!('summaryEval' in data) || (data.summaryEval is string && data.summaryEval.size() <= 1500)) &&
              data.applicationStage is string && data.applicationStage.size() <= 4000 &&
+             (!('applicationEval' in data) || (data.applicationEval is string && data.applicationEval.size() <= 1500)) &&
+             (!('expectedDifficulties' in data) || (data.expectedDifficulties is string && data.expectedDifficulties.size() <= 2000)) &&
+             (!('teachingTools' in data) || (data.teachingTools is string && data.teachingTools.size() <= 1000)) &&
              data.pedagogicalNotes is string && data.pedagogicalNotes.size() <= 1500 &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
@@ -136,6 +149,23 @@ service cloud.firestore {
              data.totalPoints is int && data.totalPoints >= 1 && data.totalPoints <= 40 &&
              data.exercises is list && data.exercises.size() >= 1 && data.exercises.size() <= 12 &&
              data.exercises[0] is map &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // 3b. CustomExercise validation helper (بنك التمارين المخصصة)
+    function isValidCustomExercise(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.level is string && isValidLevel(data.level) &&
+             data.term is string && isValidTerm(data.term) &&
+             data.domain is string && data.domain.size() >= 1 && data.domain.size() <= 80 &&
+             data.difficulty is string && isValidDifficulty(data.difficulty) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.points is int && data.points >= 1 && data.points <= 20 &&
+             data.statement is string && data.statement.size() >= 1 && data.statement.size() <= 4000 &&
+             data.solution is string && data.solution.size() <= 4000 &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -165,6 +195,7 @@ service cloud.firestore {
              data.amountDzd is int && data.amountDzd in [1200, 2500, 3200] &&
              data.paymentMethod is string && isValidPaymentMethod(data.paymentMethod) &&
              data.receiptRef is string && data.receiptRef.size() >= 4 && data.receiptRef.size() <= 60 &&
+             (!('receiptImageBase64' in data) || (data.receiptImageBase64 is string && data.receiptImageBase64.size() <= 160000)) &&
              data.payerName is string && data.payerName.size() >= 2 && data.payerName.size() <= 100 &&
              data.note is string && data.note.size() <= 400 &&
              data.status is string && isValidRequestStatus(data.status) &&
@@ -239,16 +270,30 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
-    // 10. ActivationCode validation helper (رموز التفعيل الفوري)
+    function isValidCodeRedemption(data, codeData, afterCodeData) {
+      return codeData.redeemed == false &&
+             (!('disabled' in codeData) || codeData.disabled == false) &&
+             afterCodeData.redeemed == true &&
+             afterCodeData.redeemedByUid == request.auth.uid &&
+             data.subscriptionPlan == codeData.planId &&
+             (!('expiresAt' in data) ||
+              (data.expiresAt <= request.time + duration.value(3652, 'd') &&
+               (!('durationDays' in codeData) ||
+                codeData.durationDays == 0 ||
+                data.expiresAt.toMillis() <= request.time.toMillis() + (codeData.durationDays + 2) * 86400000)));
+    }
     function isValidActivationCode(data, codeId) {
       return data.code is string &&
              data.code == codeId &&
              data.code.size() >= 6 && data.code.size() <= 32 &&
              data.planId is string && isValidPaidPlan(data.planId) &&
+             (!('durationDays' in data) || (data.durationDays is int && data.durationDays >= 0 && data.durationDays <= 3650)) &&
+             (!('disabled' in data) || data.disabled is bool) &&
              data.redeemed is bool &&
              data.redeemedByUid is string && data.redeemedByUid.size() <= 128 &&
              data.redeemedByName is string && data.redeemedByName.size() <= 100 &&
              data.redeemedByEmail is string && data.redeemedByEmail.size() <= 160 &&
+             (!('redeemedAt' in data) || isValidTimestamp(data.redeemedAt)) &&
              data.note is string && data.note.size() <= 200 &&
              data.createdBy is string && isValidId(data.createdBy) &&
              isValidTimestamp(data.createdAt) &&
@@ -283,10 +328,11 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        (
-                         // Admin action: approve/revoke teacher subscription status
+                         // Admin action: approve/extend/revoke teacher subscription status
                          (isAdmin() &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
-                             'subscriptionStatus', 'subscriptionPlan', 'updatedAt'
+                             'subscriptionStatus', 'subscriptionPlan', 'activatedCode',
+                             'activatedAt', 'expiresAt', 'updatedAt'
                            ])) ||
                          // Owner action 1: update teacher header info (cannot touch subscription fields)
                          (isOwner(userId) &&
@@ -309,20 +355,33 @@ service cloud.firestore {
                            incoming().diff(existing()).affectedKeys().hasOnly([
                              'subscriptionStatus', 'subscriptionPlan', 'updatedAt'
                            ])) ||
-                         // Owner action 5: zero-trust instant activation ONLY via atomic redemption of an unredeemed admin code
+                         // Owner action 5: zero-trust instant activation ONLY via atomic redemption of an active unredeemed admin code
                          (isOwner(userId) &&
                            incoming().subscriptionStatus == 'ACTIVE' &&
                            'activatedCode' in incoming() &&
                            incoming().activatedCode is string &&
                            isValidId(incoming().activatedCode) &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
-                             'subscriptionStatus', 'subscriptionPlan', 'activatedCode', 'updatedAt'
+                             'subscriptionStatus', 'subscriptionPlan', 'activatedCode',
+                             'activatedAt', 'expiresAt', 'updatedAt'
                            ]) &&
                            exists(/databases/$(database)/documents/activation_codes/$(incoming().activatedCode)) &&
-                           get(/databases/$(database)/documents/activation_codes/$(incoming().activatedCode)).data.redeemed == false &&
-                           getAfter(/databases/$(database)/documents/activation_codes/$(incoming().activatedCode)).data.redeemed == true &&
-                           getAfter(/databases/$(database)/documents/activation_codes/$(incoming().activatedCode)).data.redeemedByUid == request.auth.uid &&
-                           incoming().subscriptionPlan == get(/databases/$(database)/documents/activation_codes/$(incoming().activatedCode)).data.planId)
+                           isValidCodeRedemption(
+                             incoming(),
+                             get(/databases/$(database)/documents/activation_codes/$(incoming().activatedCode)).data,
+                             getAfter(/databases/$(database)/documents/activation_codes/$(incoming().activatedCode)).data
+                           )) ||
+                         // Owner action 6: one-time activation of 3-day free trial for existing FREE accounts
+                         (isOwner(userId) &&
+                           existing().subscriptionStatus == 'FREE' &&
+                           existing().subscriptionPlan == 'NONE' &&
+                           !('trialStartedAt' in existing()) &&
+                           incoming().subscriptionStatus == 'TRIAL' &&
+                           incoming().subscriptionPlan == 'NONE' &&
+                           'trialStartedAt' in incoming() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'subscriptionStatus', 'subscriptionPlan', 'trialStartedAt', 'updatedAt'
+                           ]))
                        );
 
       allow delete: if isOwner(userId) && isValidId(userId);
@@ -342,8 +401,10 @@ service cloud.firestore {
                          ]) &&
                          incoming().keys().hasOnly([
                            'userId', 'level', 'term', 'domain', 'sequenceTitle', 'resourceTitle',
-                           'templateStyle', 'durationMinutes', 'targetCompetency', 'warmUpStage',
-                           'discoveryStage', 'summaryStage', 'applicationStage', 'pedagogicalNotes',
+                           'noteNumber', 'templateStyle', 'durationMinutes', 'targetCompetency',
+                           'warmUpStage', 'warmUpEval', 'discoveryStage', 'discoveryEval',
+                           'summaryStage', 'summaryEval', 'applicationStage', 'applicationEval',
+                           'expectedDifficulties', 'teachingTools', 'pedagogicalNotes',
                            'createdAt', 'updatedAt'
                          ]) &&
                          isValidLessonNote(incoming(), userId);
@@ -355,8 +416,10 @@ service cloud.firestore {
                          incoming().createdAt == existing().createdAt &&
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'level', 'term', 'domain', 'sequenceTitle', 'resourceTitle',
-                           'templateStyle', 'durationMinutes', 'targetCompetency', 'warmUpStage',
-                           'discoveryStage', 'summaryStage', 'applicationStage', 'pedagogicalNotes',
+                           'noteNumber', 'templateStyle', 'durationMinutes', 'targetCompetency',
+                           'warmUpStage', 'warmUpEval', 'discoveryStage', 'discoveryEval',
+                           'summaryStage', 'summaryEval', 'applicationStage', 'applicationEval',
+                           'expectedDifficulties', 'teachingTools', 'pedagogicalNotes',
                            'updatedAt'
                          ]);
 
@@ -391,6 +454,36 @@ service cloud.firestore {
                          ]);
 
         allow delete: if isOwner(userId) && isValidId(assessmentId);
+      }
+
+      // Subcollection: Custom Exercises (بنك التمارين المخصصة لكل مستوى)
+      match /custom_exercises/{exerciseId} {
+        allow get: if isOwner(userId) && isValidId(exerciseId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(exerciseId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'level', 'term', 'domain', 'difficulty',
+                           'title', 'points', 'statement', 'solution', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'level', 'term', 'domain', 'difficulty',
+                           'title', 'points', 'statement', 'solution', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidCustomExercise(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(exerciseId) &&
+                         isValidCustomExercise(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'level', 'term', 'domain', 'difficulty',
+                           'title', 'points', 'statement', 'solution', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(exerciseId);
       }
 
       // Subcollection: Pedagogical Daily Logs (دفتر النصوص / الكراس اليومي)
@@ -544,7 +637,7 @@ service cloud.firestore {
                        ]) &&
                        incoming().keys().hasOnly([
                          'userId', 'teacherName', 'teacherEmail', 'planId', 'amountDzd',
-                         'paymentMethod', 'receiptRef', 'payerName', 'note',
+                         'paymentMethod', 'receiptRef', 'receiptImageBase64', 'payerName', 'note',
                          'status', 'adminNote', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidSubscriptionRequest(incoming());
@@ -598,8 +691,9 @@ service cloud.firestore {
                          'redeemedByEmail', 'note', 'createdBy', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().keys().hasOnly([
-                         'code', 'planId', 'redeemed', 'redeemedByUid', 'redeemedByName',
-                         'redeemedByEmail', 'note', 'createdBy', 'createdAt', 'updatedAt'
+                         'code', 'planId', 'durationDays', 'disabled', 'redeemed',
+                         'redeemedByUid', 'redeemedByName', 'redeemedByEmail',
+                         'note', 'createdBy', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidActivationCode(incoming(), codeId);
 
@@ -613,14 +707,16 @@ service cloud.firestore {
                        (
                          (isAdmin() &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
-                             'note', 'updatedAt'
+                             'note', 'disabled', 'durationDays', 'updatedAt'
                            ])) ||
                          (existing().redeemed == false &&
+                           (!('disabled' in existing()) || existing().disabled == false) &&
                            incoming().redeemed == true &&
                            incoming().redeemedByUid == request.auth.uid &&
                            incoming().note == existing().note &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
-                             'redeemed', 'redeemedByUid', 'redeemedByName', 'redeemedByEmail', 'updatedAt'
+                             'redeemed', 'redeemedByUid', 'redeemedByName', 'redeemedByEmail',
+                             'redeemedAt', 'updatedAt'
                            ]))
                        );
 

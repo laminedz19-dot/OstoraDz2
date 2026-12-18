@@ -66,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.AssessmentDoc
 import com.example.data.AttendanceRecord
 import com.example.data.MathStepSolver
 import com.example.data.RevisionAndTenureCatalog
@@ -78,9 +79,10 @@ fun ClassroomToolkitTab(
     attendanceRecords: List<AttendanceRecord>,
     grades: List<StudentGrade>,
     onAwardParticipation: (AttendanceRecord) -> Unit,
+    onCreateAssessmentWithChart: (AssessmentDoc) -> Unit = {},
     onMessage: (String) -> Unit
 ) {
-    var toolMode by remember { mutableIntStateOf(0) } // 0 = Seating & Picker, 1 = Timer, 2 = Math Solver
+    var toolMode by remember { mutableIntStateOf(0) } // 0 = Seating & Picker, 1 = Timer, 2 = Math Solver, 3 = Statistics Lab
 
     LazyColumn(
         modifier = Modifier
@@ -98,23 +100,30 @@ fun ClassroomToolkitTab(
                 SegmentedButton(
                     selected = toolMode == 0,
                     onClick = { toolMode = 0 },
-                    shape = SegmentedButtonDefaults.itemShape(0, 3)
+                    shape = SegmentedButtonDefaults.itemShape(0, 4)
                 ) {
-                    Text("مخطط والقرعة", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                    Text("القرعة", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
                 }
                 SegmentedButton(
                     selected = toolMode == 1,
                     onClick = { toolMode = 1 },
-                    shape = SegmentedButtonDefaults.itemShape(1, 3)
+                    shape = SegmentedButtonDefaults.itemShape(1, 4)
                 ) {
-                    Text("مؤقّت الحصة", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                    Text("المؤقّت", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
                 }
                 SegmentedButton(
                     selected = toolMode == 2,
                     onClick = { toolMode = 2 },
-                    shape = SegmentedButtonDefaults.itemShape(2, 3)
+                    shape = SegmentedButtonDefaults.itemShape(2, 4)
                 ) {
-                    Text("حاسبة بالخطوات", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                    Text("الحاسبة", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                }
+                SegmentedButton(
+                    selected = toolMode == 3,
+                    onClick = { toolMode = 3 },
+                    shape = SegmentedButtonDefaults.itemShape(3, 4)
+                ) {
+                    Text("الإحصاء", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
@@ -131,8 +140,14 @@ fun ClassroomToolkitTab(
             1 -> item {
                 ClassroomTimerSection(onMessage = onMessage)
             }
-            else -> item {
+            2 -> item {
                 MathStepSolverSection()
+            }
+            else -> item {
+                StatisticsLabSection(
+                    onCreateAssessmentWithChart = onCreateAssessmentWithChart,
+                    onMessage = onMessage
+                )
             }
         }
     }

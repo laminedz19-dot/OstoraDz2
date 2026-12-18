@@ -40,7 +40,7 @@
         "subscriptionStatus": {
           "type": "string",
           "enum": ["FREE", "TRIAL", "PENDING", "ACTIVE"],
-          "description": "Subscription status: new users start on 7-day TRIAL; ACTIVE requires verified admin approval or atomic valid activation code redemption."
+          "description": "Subscription status: regular users start on 3-day TRIAL; ACTIVE requires verified admin approval or atomic valid activation code redemption."
         },
         "subscriptionPlan": {
           "type": "string",
@@ -50,6 +50,21 @@
         "activatedCode": {
           "type": "string",
           "description": "Optional redeemed activation voucher code used for instant Pro activation."
+        },
+        "activatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional server timestamp when Pro subscription was activated."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional subscription expiration timestamp computed from plan/code validity duration."
+        },
+        "trialStartedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional server timestamp when 3-day trial was activated for migrated FREE accounts."
         },
         "createdAt": {
           "type": "string",
@@ -109,6 +124,10 @@
         "receiptRef": {
           "type": "string",
           "description": "BaridiMob or CCP transaction reference number."
+        },
+        "receiptImageBase64": {
+          "type": "string",
+          "description": "Optional compressed JPEG receipt thumbnail encoded in Base64."
         },
         "payerName": {
           "type": "string",
@@ -200,13 +219,20 @@
         "domain": { "type": "string" },
         "sequenceTitle": { "type": "string" },
         "resourceTitle": { "type": "string" },
+        "noteNumber": { "type": "string" },
         "templateStyle": { "type": "string", "enum": ["STANDARD", "DETAILED", "REMEDIATION"] },
         "durationMinutes": { "type": "integer" },
         "targetCompetency": { "type": "string" },
         "warmUpStage": { "type": "string" },
+        "warmUpEval": { "type": "string" },
         "discoveryStage": { "type": "string" },
+        "discoveryEval": { "type": "string" },
         "summaryStage": { "type": "string" },
+        "summaryEval": { "type": "string" },
         "applicationStage": { "type": "string" },
+        "applicationEval": { "type": "string" },
+        "expectedDifficulties": { "type": "string" },
+        "teachingTools": { "type": "string" },
         "pedagogicalNotes": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -237,6 +263,28 @@
       "required": [
         "userId", "title", "docType", "level", "term",
         "durationLabel", "totalPoints", "exercises", "createdAt", "updatedAt"
+      ]
+    },
+    "CustomExercise": {
+      "title": "CustomExercise",
+      "description": "Teacher-authored custom mathematics exercise organized by level, term, domain, difficulty, points, and model solution for reuse in tests and exams.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "level": { "type": "string", "enum": ["1AM", "2AM", "3AM", "4AM"] },
+        "term": { "type": "string", "enum": ["T1", "T2", "T3"] },
+        "domain": { "type": "string" },
+        "difficulty": { "type": "string", "enum": ["EASY", "MEDIUM", "HARD"] },
+        "title": { "type": "string" },
+        "points": { "type": "integer" },
+        "statement": { "type": "string" },
+        "solution": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "level", "term", "domain", "difficulty",
+        "title", "points", "statement", "solution", "createdAt", "updatedAt"
       ]
     },
     "PedagogicalLog": {
@@ -337,10 +385,13 @@
       "properties": {
         "code": { "type": "string" },
         "planId": { "type": "string", "enum": ["TERM", "ANNUAL", "TENURE_PRO"] },
+        "durationDays": { "type": "integer", "description": "Validity duration in days (0 = lifetime)." },
+        "disabled": { "type": "boolean", "description": "Whether admin temporarily disabled this code." },
         "redeemed": { "type": "boolean" },
         "redeemedByUid": { "type": "string" },
         "redeemedByName": { "type": "string" },
         "redeemedByEmail": { "type": "string" },
+        "redeemedAt": { "type": "string", "format": "date-time" },
         "note": { "type": "string" },
         "createdBy": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -364,6 +415,10 @@
     "/users/{userId}/assessments/{assessmentId}": {
       "schema": { "$ref": "#/entities/AssessmentDoc" },
       "description": "User-owned homework, tests, exams, and support exercise series."
+    },
+    "/users/{userId}/custom_exercises/{exerciseId}": {
+      "schema": { "$ref": "#/entities/CustomExercise" },
+      "description": "User-owned custom reusable mathematics exercises per middle school level."
     },
     "/users/{userId}/pedagogical_logs/{logId}": {
       "schema": { "$ref": "#/entities/PedagogicalLog" },

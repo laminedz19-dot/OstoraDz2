@@ -5,6 +5,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.sp
 import com.example.R
 
@@ -27,78 +28,91 @@ val Typography = Typography(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 34.sp,
-        lineHeight = 42.sp
+        lineHeight = 42.sp,
+        textDirection = TextDirection.Rtl
     ),
     headlineLarge = TextStyle(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 26.sp,
-        lineHeight = 34.sp
+        lineHeight = 34.sp,
+        textDirection = TextDirection.Rtl
     ),
     headlineMedium = TextStyle(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 22.sp,
-        lineHeight = 30.sp
+        lineHeight = 30.sp,
+        textDirection = TextDirection.Rtl
     ),
     headlineSmall = TextStyle(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 19.sp,
-        lineHeight = 26.sp
+        lineHeight = 26.sp,
+        textDirection = TextDirection.Rtl
     ),
     titleLarge = TextStyle(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 18.sp,
-        lineHeight = 25.sp
+        lineHeight = 25.sp,
+        textDirection = TextDirection.Rtl
     ),
     titleMedium = TextStyle(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
-        lineHeight = 23.sp
+        lineHeight = 23.sp,
+        textDirection = TextDirection.Rtl
     ),
     titleSmall = TextStyle(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 14.sp,
-        lineHeight = 20.sp
+        lineHeight = 20.sp,
+        textDirection = TextDirection.Rtl
     ),
     bodyLarge = TextStyle(
         fontFamily = TajawalFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
-        lineHeight = 24.sp
+        lineHeight = 24.sp,
+        textDirection = TextDirection.Rtl
     ),
     bodyMedium = TextStyle(
         fontFamily = TajawalFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
-        lineHeight = 21.sp
+        lineHeight = 21.sp,
+        textDirection = TextDirection.Rtl
     ),
     bodySmall = TextStyle(
         fontFamily = TajawalFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
-        lineHeight = 18.sp
+        lineHeight = 18.sp,
+        textDirection = TextDirection.Rtl
     ),
     labelLarge = TextStyle(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
-        lineHeight = 20.sp
+        lineHeight = 20.sp,
+        textDirection = TextDirection.Rtl
     ),
     labelMedium = TextStyle(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
-        lineHeight = 16.sp
+        lineHeight = 16.sp,
+        textDirection = TextDirection.Rtl
     ),
     labelSmall = TextStyle(
         fontFamily = TajawalFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
-        lineHeight = 15.sp
+        lineHeight = 15.sp,
+        textDirection = TextDirection.Rtl
     )
 )

@@ -34,7 +34,7 @@ class OstoraRepository(
 
     fun isCurrentUserAdmin(): Boolean {
         val user = auth.currentUser ?: return false
-        return user.email.equals(ADMIN_EMAIL, ignoreCase = true) && user.isEmailVerified
+        return user.email?.trim().equals(ADMIN_EMAIL, ignoreCase = true) && user.isEmailVerified
     }
 
     private fun requireUserId(): String =
@@ -97,6 +97,23 @@ class OstoraRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
                 docRef.set(payload).await()
+            } else if (!isCurrentUserAdmin()) {
+                val currentStatus = snap.getString("subscriptionStatus").orEmpty()
+                val currentPlan = snap.getString("subscriptionPlan").orEmpty()
+                val hasTrialStartedAt = snap.getTimestamp("trialStartedAt") != null
+                if (currentStatus == SubscriptionStatus.FREE.code &&
+                    currentPlan == SubscriptionPlan.NONE.code &&
+                    !hasTrialStartedAt
+                ) {
+                    docRef.update(
+                        mapOf(
+                            "subscriptionStatus" to SubscriptionStatus.TRIAL.code,
+                            "subscriptionPlan" to SubscriptionPlan.NONE.code,
+                            "trialStartedAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -305,7 +322,8 @@ class OstoraRepository(
         receiptRef: String,
         payerName: String,
         note: String,
-        teacherName: String
+        teacherName: String,
+        receiptImageBase64: String = ""
     ): Result<String> {
         var path = "subscription_requests"
         return try {
@@ -319,26 +337,29 @@ class OstoraRepository(
             val cleanTeacherName = teacherName.trim().ifBlank { cleanPayer }.take(100)
             val cleanEmail = auth.currentUser?.email.orEmpty().take(160)
             val cleanNote = note.trim().take(400)
+            val cleanReceiptImg = receiptImageBase64.trim().takeIf { it.isNotEmpty() && it.length <= 150_000 }
 
             val docRef = db.collection("subscription_requests").document()
             path = docRef.path
-            docRef.set(
-                mapOf(
-                    "userId" to uid,
-                    "teacherName" to cleanTeacherName,
-                    "teacherEmail" to cleanEmail,
-                    "planId" to plan.code,
-                    "amountDzd" to plan.priceDzd,
-                    "paymentMethod" to method.code,
-                    "receiptRef" to cleanRef,
-                    "payerName" to cleanPayer,
-                    "note" to cleanNote,
-                    "status" to PaymentRequestStatus.PENDING.code,
-                    "adminNote" to "",
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val payload = mutableMapOf<String, Any>(
+                "userId" to uid,
+                "teacherName" to cleanTeacherName,
+                "teacherEmail" to cleanEmail,
+                "planId" to plan.code,
+                "amountDzd" to plan.priceDzd,
+                "paymentMethod" to method.code,
+                "receiptRef" to cleanRef,
+                "payerName" to cleanPayer,
+                "note" to cleanNote,
+                "status" to PaymentRequestStatus.PENDING.code,
+                "adminNote" to "",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (cleanReceiptImg != null) {
+                payload["receiptImageBase64"] = cleanReceiptImg
+            }
+            docRef.set(payload).await()
 
             // Mark teacher profile as PENDING review (never ACTIVE from client)
             val profileRef = userDocRef(uid)
@@ -424,13 +445,24 @@ class OstoraRepository(
             val targetProfileRef = userDocRef(request.userId)
             val targetSnap = targetProfileRef.get().await()
             if (targetSnap.exists()) {
-                targetProfileRef.update(
-                    mapOf(
-                        "subscriptionStatus" to if (approve) SubscriptionStatus.ACTIVE.code else SubscriptionStatus.FREE.code,
-                        "subscriptionPlan" to if (approve) request.planId else SubscriptionPlan.NONE.code,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                val plan = SubscriptionPlan.fromCode(request.planId)
+                val updates = mutableMapOf<String, Any>(
+                    "subscriptionStatus" to if (approve) SubscriptionStatus.ACTIVE.code else SubscriptionStatus.FREE.code,
+                    "subscriptionPlan" to if (approve) request.planId else SubscriptionPlan.NONE.code,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (approve) {
+                    updates["activatedAt"] = FieldValue.serverTimestamp()
+                    if (plan.durationDays > 0) {
+                        val expDate = java.util.Date(System.currentTimeMillis() + plan.durationDays * 86_400_000L)
+                        updates["expiresAt"] = com.google.firebase.Timestamp(expDate)
+                    } else {
+                        updates["expiresAt"] = FieldValue.delete()
+                    }
+                } else {
+                    updates["expiresAt"] = FieldValue.delete()
+                }
+                targetProfileRef.update(updates).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -442,6 +474,30 @@ class OstoraRepository(
     }
 
     // --- ACTIVATION CODES (رموز التفعيل الفوري) ---
+
+    data class ActivationReceipt(
+        val code: String,
+        val plan: SubscriptionPlan,
+        val durationDays: Int,
+        val expiresAtMillis: Long?
+    )
+
+    fun extractActivationCode(rawInput: String): String {
+        val bidiCleaned = rawInput
+            .replace(Regex("[\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]"), "")
+        val normalizedDigits = buildString(bidiCleaned.length) {
+            bidiCleaned.forEach { ch ->
+                when (ch) {
+                    in '٠'..'٩' -> append(('0'.code + (ch - '٠')).toChar())
+                    in '۰'..'۹' -> append(('0'.code + (ch - '۰')).toChar())
+                    else -> append(ch)
+                }
+            }
+        }.uppercase()
+        val ostMatch = Regex("OST-[A-Z0-9]{2,6}-[A-Z0-9]{4,10}").find(normalizedDigits)
+        if (ostMatch != null) return ostMatch.value
+        return normalizedDigits.filter { ch -> ch in 'A'..'Z' || ch in '0'..'9' || ch == '-' || ch == '_' }
+    }
 
     fun observeActivationCodes(): Flow<List<ActivationCode>> = flow {
         val uid = requireUserId()
@@ -473,15 +529,19 @@ class OstoraRepository(
         )
     }
 
-    suspend fun createActivationCode(
+    suspend fun createActivationCodeBatch(
         plan: SubscriptionPlan,
+        count: Int,
+        durationDays: Int,
         note: String
-    ): Result<String> {
+    ): Result<List<String>> {
         var path = "activation_codes"
         return try {
             val uid = requireUserId()
             check(isCurrentUserAdmin()) { "هذه العملية مخصصة للمشرف فقط" }
             require(plan in SubscriptionPlan.paidPlans) { "يرجى اختيار باقة صالحة" }
+            val safeCount = count.coerceIn(1, 20)
+            val safeDuration = durationDays.coerceIn(0, 3650)
 
             val prefix = when (plan) {
                 SubscriptionPlan.TERM -> "OST-TRM"
@@ -491,30 +551,108 @@ class OstoraRepository(
             }
             val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
             val rng = java.security.SecureRandom()
-            val suffix = (1..6).map { alphabet[rng.nextInt(alphabet.length)] }.joinToString("")
-            val code = "$prefix-$suffix"
+            val cleanNote = note.trim().take(200)
+            val generatedCodes = LinkedHashSet<String>(safeCount)
+            while (generatedCodes.size < safeCount) {
+                val suffix = (1..6).map { alphabet[rng.nextInt(alphabet.length)] }.joinToString("")
+                generatedCodes += "$prefix-$suffix"
+            }
 
-            val docRef = db.collection("activation_codes").document(code)
-            path = docRef.path
-            docRef.set(
-                mapOf(
-                    "code" to code,
-                    "planId" to plan.code,
-                    "redeemed" to false,
-                    "redeemedByUid" to "",
-                    "redeemedByName" to "",
-                    "redeemedByEmail" to "",
-                    "note" to note.trim().take(200),
-                    "createdBy" to uid,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
+            val batch = db.batch()
+            val codeList = generatedCodes.toList()
+            codeList.forEach { code ->
+                val docRef = db.collection("activation_codes").document(code)
+                path = docRef.path
+                batch.set(
+                    docRef,
+                    mapOf(
+                        "code" to code,
+                        "planId" to plan.code,
+                        "durationDays" to safeDuration.toLong(),
+                        "disabled" to false,
+                        "redeemed" to false,
+                        "redeemedByUid" to "",
+                        "redeemedByName" to "",
+                        "redeemedByEmail" to "",
+                        "note" to cleanNote,
+                        "createdBy" to uid,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
-            Result.success(code)
+            }
+            batch.commit().await()
+            Result.success(codeList)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleActivationCodeDisabled(codeId: String, disabled: Boolean): Result<Unit> {
+        val path = "activation_codes/$codeId"
+        return try {
+            requireUserId()
+            check(isCurrentUserAdmin()) { "هذه العملية مخصصة للمشرف فقط" }
+            require(codeId.isNotBlank()) { "رمز غير صالح" }
+            db.collection("activation_codes").document(codeId)
+                .update(
+                    mapOf(
+                        "disabled" to disabled,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminUpdateTeacherSubscription(
+        targetUid: String,
+        active: Boolean,
+        plan: SubscriptionPlan,
+        durationDays: Int
+    ): Result<Unit> {
+        val path = "users/$targetUid"
+        return try {
+            requireUserId()
+            check(isCurrentUserAdmin()) { "هذه العملية مخصصة للمشرف فقط" }
+            require(targetUid.isNotBlank()) { "معرّف الأستاذ غير صالح" }
+
+            val targetRef = userDocRef(targetUid)
+            val snap = targetRef.get().await()
+            require(snap.exists()) { "ملف الأستاذ غير موجود في قاعدة البيانات" }
+
+            val safeDuration = durationDays.coerceIn(0, 3650)
+            val updates = mutableMapOf<String, Any>(
+                "subscriptionStatus" to if (active) SubscriptionStatus.ACTIVE.code else SubscriptionStatus.FREE.code,
+                "subscriptionPlan" to if (active) plan.code else SubscriptionPlan.NONE.code,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (active) {
+                updates["activatedAt"] = FieldValue.serverTimestamp()
+                if (safeDuration > 0) {
+                    val expDate = java.util.Date(System.currentTimeMillis() + safeDuration * 86_400_000L)
+                    updates["expiresAt"] = com.google.firebase.Timestamp(expDate)
+                } else {
+                    updates["expiresAt"] = FieldValue.delete()
+                }
+            } else {
+                updates["expiresAt"] = FieldValue.delete()
+            }
+            targetRef.update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
@@ -538,9 +676,9 @@ class OstoraRepository(
     suspend fun redeemActivationCode(
         rawCode: String,
         teacherName: String
-    ): Result<SubscriptionPlan> {
-        val normalized = rawCode.trim().uppercase().replace(" ", "")
-        val path = "activation_codes/$normalized"
+    ): Result<ActivationReceipt> {
+        val normalized = extractActivationCode(rawCode)
+        val path = "activation_codes/${normalized.ifBlank { "empty" }}"
         return try {
             val uid = requireUserId()
             require(normalized.matches(Regex("^[A-Z0-9_\\-]{6,32}$"))) {
@@ -550,7 +688,10 @@ class OstoraRepository(
             val codeRef = db.collection("activation_codes").document(normalized)
             val snap = codeRef.get().await()
             if (!snap.exists()) {
-                return Result.failure(IllegalArgumentException("رمز التفعيل غير صحيح. تأكد من كتابته بدقة."))
+                return Result.failure(IllegalArgumentException("رمز التفعيل غير صحيح. تأكد من كتابته بدقة أو تواصَل مع الإدارة."))
+            }
+            if (snap.getBoolean("disabled") == true) {
+                return Result.failure(IllegalStateException("عذراً، هذا الرمز موقوف حالياً من طرف الإدارة."))
             }
             if (snap.getBoolean("redeemed") == true) {
                 return Result.failure(IllegalStateException("عذراً، هذا الرمز تم استخدامه مسبقاً."))
@@ -560,6 +701,9 @@ class OstoraRepository(
             val plan = SubscriptionPlan.fromCode(planId)
             require(plan in SubscriptionPlan.paidPlans) { "بيانات الباقة المرتبطة بالرمز غير صالحة." }
 
+            val rawDuration = snap.getLong("durationDays")
+            val durationDays = (rawDuration ?: plan.durationDays.toLong()).toInt().coerceIn(0, 3650)
+
             val cleanName = teacherName.trim().ifBlank { "أستاذ الرياضيات" }.take(100)
             val cleanEmail = auth.currentUser?.email.orEmpty().take(160)
             val profileRef = userDocRef(uid)
@@ -567,6 +711,12 @@ class OstoraRepository(
             // Ensure profile exists before atomic update
             if (!profileRef.get().await().exists()) {
                 ensureProfileInitialized(cleanName).getOrThrow()
+            }
+
+            val expiresAtMillis = if (durationDays > 0) {
+                System.currentTimeMillis() + durationDays * 86_400_000L
+            } else {
+                null
             }
 
             // Atomic WriteBatch verified by Firestore get() & getAfter() zero-trust rules
@@ -578,20 +728,32 @@ class OstoraRepository(
                     "redeemedByUid" to uid,
                     "redeemedByName" to cleanName,
                     "redeemedByEmail" to cleanEmail,
+                    "redeemedAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             )
-            batch.update(
-                profileRef,
-                mapOf(
-                    "subscriptionStatus" to SubscriptionStatus.ACTIVE.code,
-                    "subscriptionPlan" to plan.code,
-                    "activatedCode" to normalized,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
+            val profileUpdates = mutableMapOf<String, Any>(
+                "subscriptionStatus" to SubscriptionStatus.ACTIVE.code,
+                "subscriptionPlan" to plan.code,
+                "activatedCode" to normalized,
+                "activatedAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
             )
+            if (expiresAtMillis != null) {
+                profileUpdates["expiresAt"] = com.google.firebase.Timestamp(java.util.Date(expiresAtMillis))
+            } else {
+                profileUpdates["expiresAt"] = FieldValue.delete()
+            }
+            batch.update(profileRef, profileUpdates)
             batch.commit().await()
-            Result.success(plan)
+            Result.success(
+                ActivationReceipt(
+                    code = normalized,
+                    plan = plan,
+                    durationDays = durationDays,
+                    expiresAtMillis = expiresAtMillis
+                )
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -657,13 +819,20 @@ class OstoraRepository(
                         "domain" to cleanDomain,
                         "sequenceTitle" to cleanSequence,
                         "resourceTitle" to cleanResource,
+                        "noteNumber" to note.noteNumber.trim().take(24),
                         "templateStyle" to validStyle,
                         "durationMinutes" to validDuration,
                         "targetCompetency" to note.targetCompetency.trim().take(500),
                         "warmUpStage" to note.warmUpStage.trim().take(2000),
+                        "warmUpEval" to note.warmUpEval.trim().take(1200),
                         "discoveryStage" to note.discoveryStage.trim().take(4000),
+                        "discoveryEval" to note.discoveryEval.trim().take(1500),
                         "summaryStage" to note.summaryStage.trim().take(4000),
+                        "summaryEval" to note.summaryEval.trim().take(1500),
                         "applicationStage" to note.applicationStage.trim().take(4000),
+                        "applicationEval" to note.applicationEval.trim().take(1500),
+                        "expectedDifficulties" to note.expectedDifficulties.trim().take(2000),
+                        "teachingTools" to note.teachingTools.trim().take(1000),
                         "pedagogicalNotes" to note.pedagogicalNotes.trim().take(1500),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -677,13 +846,20 @@ class OstoraRepository(
                         "domain" to cleanDomain,
                         "sequenceTitle" to cleanSequence,
                         "resourceTitle" to cleanResource,
+                        "noteNumber" to note.noteNumber.trim().take(24),
                         "templateStyle" to validStyle,
                         "durationMinutes" to validDuration,
                         "targetCompetency" to note.targetCompetency.trim().take(500),
                         "warmUpStage" to note.warmUpStage.trim().take(2000),
+                        "warmUpEval" to note.warmUpEval.trim().take(1200),
                         "discoveryStage" to note.discoveryStage.trim().take(4000),
+                        "discoveryEval" to note.discoveryEval.trim().take(1500),
                         "summaryStage" to note.summaryStage.trim().take(4000),
+                        "summaryEval" to note.summaryEval.trim().take(1500),
                         "applicationStage" to note.applicationStage.trim().take(4000),
+                        "applicationEval" to note.applicationEval.trim().take(1500),
+                        "expectedDifficulties" to note.expectedDifficulties.trim().take(2000),
+                        "teachingTools" to note.teachingTools.trim().take(1000),
                         "pedagogicalNotes" to note.pedagogicalNotes.trim().take(1500),
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
@@ -812,6 +988,113 @@ class OstoraRepository(
             val uid = requireUserId()
             require(assessmentId.isNotBlank()) { "معرف الموضوع غير صالح" }
             val docRef = userDocRef(uid).collection("assessments").document(assessmentId)
+            path = docRef.path
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- CUSTOM EXERCISES (بنك التمارين المخصصة لكل مستوى) ---
+
+    fun observeCustomExercises(userId: String): Flow<List<CustomExercise>> = flow {
+        val uid = requireUserId()
+        check(uid == userId) { "Session UID mismatch" }
+        val path = "users/$uid/custom_exercises"
+        emitAll(
+            userDocRef(uid).collection("custom_exercises")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        CustomExercise::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val toLog = firestoreError ?: (error as? Exception)
+                    if (toLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(toLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun saveCustomExercise(exercise: CustomExercise): Result<String> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/custom_exercises"
+        return try {
+            val uid = requireUserId()
+            val cleanTitle = exercise.title.trim().take(120)
+            val cleanStatement = exercise.statement.trim().take(4000)
+            require(cleanTitle.isNotEmpty()) { "يرجى إدخال عنوان التمرين" }
+            require(cleanStatement.isNotEmpty()) { "يرجى إدخال نص التمرين" }
+
+            val validLevel = MathLevel.fromCode(exercise.level).code
+            val validTerm = AcademicTerm.fromCode(exercise.term).code
+            val cleanDomain = exercise.domain.trim().ifBlank { "أنشطة عددية" }.take(80)
+            val validDifficulty = ExerciseDifficulty.fromCode(exercise.difficulty).code
+            val validPoints = exercise.points.coerceIn(1L, 20L)
+            val cleanSolution = exercise.solution.trim().take(4000)
+
+            val col = userDocRef(uid).collection("custom_exercises")
+            val isUpdate = exercise.id.isNotBlank()
+            val docRef = if (isUpdate) col.document(exercise.id) else col.document()
+            path = docRef.path
+
+            if (isUpdate) {
+                docRef.update(
+                    mapOf(
+                        "level" to validLevel,
+                        "term" to validTerm,
+                        "domain" to cleanDomain,
+                        "difficulty" to validDifficulty,
+                        "title" to cleanTitle,
+                        "points" to validPoints,
+                        "statement" to cleanStatement,
+                        "solution" to cleanSolution,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "level" to validLevel,
+                        "term" to validTerm,
+                        "domain" to cleanDomain,
+                        "difficulty" to validDifficulty,
+                        "title" to cleanTitle,
+                        "points" to validPoints,
+                        "statement" to cleanStatement,
+                        "solution" to cleanSolution,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, if (exercise.id.isNotBlank()) OperationType.UPDATE else OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCustomExercise(exerciseId: String): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/custom_exercises/$exerciseId"
+        return try {
+            val uid = requireUserId()
+            require(exerciseId.isNotBlank()) { "معرف التمرين غير صالح" }
+            val docRef = userDocRef(uid).collection("custom_exercises").document(exerciseId)
             path = docRef.path
             docRef.delete().await()
             Result.success(Unit)
@@ -1265,23 +1548,41 @@ class OstoraRepository(
                     val cleanName = g.studentName.trim().take(100)
                     val cleanClass = g.classGroup.trim().ifBlank { "4م1" }.take(40)
                     if (cleanName.isNotEmpty()) {
-                        val ref = col.document()
-                        batch.set(
-                            ref,
-                            mapOf(
-                                "userId" to uid,
-                                "classGroup" to cleanClass,
-                                "level" to MathLevel.fromCode(g.level).code,
-                                "term" to AcademicTerm.fromCode(g.term).code,
-                                "studentName" to cleanName,
-                                "continuousEval" to g.continuousEval.coerceIn(0.0, 20.0),
-                                "testScore" to g.testScore.coerceIn(0.0, 20.0),
-                                "examScore" to g.examScore.coerceIn(0.0, 20.0),
-                                "observation" to g.observation.trim().take(300),
-                                "createdAt" to FieldValue.serverTimestamp(),
-                                "updatedAt" to FieldValue.serverTimestamp()
+                        if (g.id.isNotBlank()) {
+                            val ref = col.document(g.id)
+                            batch.update(
+                                ref,
+                                mapOf(
+                                    "classGroup" to cleanClass,
+                                    "level" to MathLevel.fromCode(g.level).code,
+                                    "term" to AcademicTerm.fromCode(g.term).code,
+                                    "studentName" to cleanName,
+                                    "continuousEval" to g.continuousEval.coerceIn(0.0, 20.0),
+                                    "testScore" to g.testScore.coerceIn(0.0, 20.0),
+                                    "examScore" to g.examScore.coerceIn(0.0, 20.0),
+                                    "observation" to g.observation.trim().take(300),
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
                             )
-                        )
+                        } else {
+                            val ref = col.document()
+                            batch.set(
+                                ref,
+                                mapOf(
+                                    "userId" to uid,
+                                    "classGroup" to cleanClass,
+                                    "level" to MathLevel.fromCode(g.level).code,
+                                    "term" to AcademicTerm.fromCode(g.term).code,
+                                    "studentName" to cleanName,
+                                    "continuousEval" to g.continuousEval.coerceIn(0.0, 20.0),
+                                    "testScore" to g.testScore.coerceIn(0.0, 20.0),
+                                    "examScore" to g.examScore.coerceIn(0.0, 20.0),
+                                    "observation" to g.observation.trim().take(300),
+                                    "createdAt" to FieldValue.serverTimestamp(),
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                        }
                         saved += 1
                     }
                 }

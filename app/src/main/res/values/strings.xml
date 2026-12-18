@@ -37,4 +37,12 @@
     <string name="cd_add_note">إنشاء مذكرة جديدة</string>
     <string name="cd_add_exam">إنشاء فرض أو اختبار جديد</string>
     <string name="cd_add_log">إضافة حصة في دفتر النصوص</string>
+    <string name="cd_toggle_theme">تبديل المظهر الفاتح والليلي</string>
+    <string name="cd_reminders">التذكيرات والمهام اليومية</string>
+    <string name="theme_section_title">المظهر والوضع الليلي</string>
+    <string name="theme_mode_system">تلقائي (حسب الجهاز)</string>
+    <string name="theme_mode_light">الوضع النهاري</string>
+    <string name="theme_mode_dark">الوضع الليلي</string>
+    <string name="widget_timetable_label">حصتي القادمة — OstoraDz</string>
+    <string name="widget_timetable_description">يعرض الحصة القادمة من جدول التوقيت الأسبوعي مع القسم والقاعة</string>
 </resources>

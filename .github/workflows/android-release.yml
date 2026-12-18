@@ -9,10 +9,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release-build:
     name: Build Signed Release APK & Play Store AAB
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -24,18 +29,38 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Accept Android SDK licenses
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          fi
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Decode release upload keystore
+      - name: Validate release signing secrets & decode upload keystore
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          missing=0
           if [ -z "$RELEASE_KEYSTORE_BASE64" ]; then
-            echo "Error: RELEASE_KEYSTORE_BASE64 secret is missing in GitHub repository settings."
+            echo "::error::Missing GitHub secret: RELEASE_KEYSTORE_BASE64"
+            missing=1
+          fi
+          if [ -z "$STORE_PASSWORD" ]; then
+            echo "::error::Missing GitHub secret: STORE_PASSWORD"
+            missing=1
+          fi
+          if [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Missing GitHub secret: KEY_PASSWORD"
+            missing=1
+          fi
+          if [ "$missing" -ne 0 ]; then
             exit 1
           fi
-          echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > my-upload-key.jks
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > my-upload-key.jks
 
       - name: Prepare .env file
         env:
@@ -54,11 +79,16 @@ jobs:
         run: |
           ./gradlew :app:assembleRelease :app:bundleRelease --stacktrace
 
+      - name: Clean up decoded keystore
+        if: always()
+        run: rm -f my-upload-key.jks
+
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
           name: OstoraDz-release-apk
           path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
           retention-days: 30
 
       - name: Upload Release AAB (Google Play)
@@ -66,4 +96,5 @@ jobs:
         with:
           name: OstoraDz-release-aab
           path: app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
           retention-days: 30

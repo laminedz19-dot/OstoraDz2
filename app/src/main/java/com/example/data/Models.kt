@@ -30,7 +30,7 @@ enum class AcademicTerm(val code: String, val arabicLabel: String) {
 }
 
 enum class NoteTemplateStyle(val code: String, val arabicLabel: String, val description: String) {
-    STANDARD("STANDARD", "النموذج الوزاري القياسي", "هيكلة رسمية واضحة للمقطع والمورد والوضعيات"),
+    STANDARD("STANDARD", "النموذج القياسي", "هيكلة رسمية واضحة للمقطع والمورد والوضعيات"),
     DETAILED("DETAILED", "النموذج التفصيلي للأستاذ", "مفصّل بمؤشرات التقويم والتوقيت البيداغوجي"),
     REMEDIATION("REMEDIATION", "مذكرة المعالجة والاستدراك", "مخصصة لتشخيص الصعوبات ومعالجة الثغرات");
 
@@ -83,6 +83,7 @@ enum class SubscriptionPlan(
     val subtitle: String,
     val priceDzd: Long,
     val durationLabel: String,
+    val durationDays: Int,
     val badge: String?,
     val perks: List<String>
 ) {
@@ -92,6 +93,7 @@ enum class SubscriptionPlan(
         subtitle = "لتجربة المنصة",
         priceDzd = 0L,
         durationLabel = "محدود",
+        durationDays = 0,
         badge = null,
         perks = emptyList()
     ),
@@ -100,10 +102,11 @@ enum class SubscriptionPlan(
         arabicTitle = "باقة الفصل الدراسي",
         subtitle = "مثالية لتغطية فصل دراسي كامل",
         priceDzd = 1200L,
-        durationLabel = "فصل دراسي واحد",
+        durationLabel = "فصل دراسي واحد (120 يوم)",
+        durationDays = 120,
         badge = null,
         perks = listOf(
-            "إنشاء وتصدير غير محدود للمذكرات بصيغة PDF",
+            "إنشاء وتصدير غير محدود للمذكرات بصيغة PDF و Word",
             "صانع الفروض والاختبارات مع التصحيح النموذجي",
             "الوصول الكامل لبنك التمارين (1م إلى 4م)"
         )
@@ -113,11 +116,12 @@ enum class SubscriptionPlan(
         arabicTitle = "الباقة السنوية الشاملة",
         subtitle = "الأكثر اختياراً لدى أساتذة التعليم المتوسط",
         priceDzd = 2500L,
-        durationLabel = "سنة دراسية كاملة",
+        durationLabel = "سنة دراسية كاملة (365 يوم)",
+        durationDays = 365,
         badge = "الأكثر طلباً • توفير 35%",
         perks = listOf(
             "جميع مزايا صانع المذكرات والفروض بدون حدود",
-            "تصدير PDF بترويسة المتوسطة والولاية الرسمية",
+            "تصدير PDF و Word بترويسة المتوسطة والولاية الرسمية",
             "التدرج السنوي ودفتر النصوص بمزامنة سحابية دائمة",
             "أولوية تحديثات المناهج للفصول الثلاثة"
         )
@@ -127,7 +131,8 @@ enum class SubscriptionPlan(
         arabicTitle = "باقة الترسيم والتفوق",
         subtitle = "شاملة للأساتذة المتربصين والمقبلين على الترسيم",
         priceDzd = 3200L,
-        durationLabel = "سنة دراسية + حقيبة الترسيم",
+        durationLabel = "سنة دراسية + حقيبة الترسيم (365 يوم)",
+        durationDays = 365,
         badge = "خاصة بالمقبلين على الترسيم",
         perks = listOf(
             "جميع مزايا الباقة السنوية الشاملة (Pro)",
@@ -179,6 +184,9 @@ data class TeacherProfile(
     val subscriptionStatus: String = SubscriptionStatus.TRIAL.code,
     val subscriptionPlan: String = SubscriptionPlan.NONE.code,
     val activatedCode: String = "",
+    val activatedAt: Timestamp? = null,
+    val expiresAt: Timestamp? = null,
+    @ServerTimestamp val trialStartedAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -187,9 +195,9 @@ data class TeacherProfile(
         private const val DAY_MILLIS: Long = 24L * 60L * 60L * 1000L
     }
 
-    /** Remaining days in the automatic 3-day free trial computed from immutable server createdAt. */
+    /** Remaining days in the automatic 3-day free trial computed from immutable server start timestamp. */
     fun trialDaysRemaining(nowMillis: Long = System.currentTimeMillis()): Int {
-        val startMillis = createdAt?.toDate()?.time ?: return TRIAL_DAYS
+        val startMillis = (trialStartedAt ?: createdAt)?.toDate()?.time ?: return TRIAL_DAYS
         val elapsed = (nowMillis - startMillis).coerceAtLeast(0L)
         val remaining = TRIAL_DAYS * DAY_MILLIS - elapsed
         if (remaining <= 0L) return 0
@@ -203,8 +211,33 @@ data class TeacherProfile(
             subscriptionStatus == SubscriptionStatus.PENDING.code) &&
             trialDaysRemaining(nowMillis) > 0
 
+    fun isSubscriptionExpired(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (subscriptionStatus != SubscriptionStatus.ACTIVE.code) return false
+        val expMillis = expiresAt?.toDate()?.time ?: return false
+        return expMillis <= nowMillis
+    }
+
+    fun activeDaysRemaining(nowMillis: Long = System.currentTimeMillis()): Int? {
+        if (subscriptionStatus != SubscriptionStatus.ACTIVE.code) return null
+        val expMillis = expiresAt?.toDate()?.time ?: return null
+        val remaining = expMillis - nowMillis
+        if (remaining <= 0L) return 0
+        return kotlin.math.ceil(remaining.toDouble() / DAY_MILLIS.toDouble()).toInt().coerceAtLeast(1)
+    }
+
+    fun effectiveStatus(nowMillis: Long = System.currentTimeMillis()): SubscriptionStatus {
+        val raw = SubscriptionStatus.fromCode(subscriptionStatus)
+        return if (raw == SubscriptionStatus.ACTIVE && isSubscriptionExpired(nowMillis)) {
+            SubscriptionStatus.FREE
+        } else {
+            raw
+        }
+    }
+
     fun hasProAccess(isAdmin: Boolean, nowMillis: Long = System.currentTimeMillis()): Boolean =
-        isAdmin || subscriptionStatus == SubscriptionStatus.ACTIVE.code || isTrialActive(nowMillis)
+        isAdmin ||
+            (subscriptionStatus == SubscriptionStatus.ACTIVE.code && !isSubscriptionExpired(nowMillis)) ||
+            isTrialActive(nowMillis)
 }
 
 @Keep
@@ -213,10 +246,13 @@ data class ActivationCode(
     @DocumentId val id: String = "",
     val code: String = "",
     val planId: String = SubscriptionPlan.ANNUAL.code,
+    val durationDays: Long = 365L,
+    val disabled: Boolean = false,
     val redeemed: Boolean = false,
     val redeemedByUid: String = "",
     val redeemedByName: String = "",
     val redeemedByEmail: String = "",
+    val redeemedAt: Timestamp? = null,
     val note: String = "",
     val createdBy: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -234,6 +270,7 @@ data class SubscriptionRequest(
     val amountDzd: Long = 2500L,
     val paymentMethod: String = PaymentMethod.BARIDIMOB.code,
     val receiptRef: String = "",
+    val receiptImageBase64: String = "",
     val payerName: String = "",
     val note: String = "",
     val status: String = PaymentRequestStatus.PENDING.code,
@@ -247,9 +284,9 @@ data class SubscriptionRequest(
 data class PaymentConfig(
     @DocumentId val id: String = "",
     val accountHolder: String = "إدارة منصة OstoraDz",
-    val ccpAccount: String = "يرجى ضبط رقم CCP من لوحة المشرف",
-    val baridiMobRip: String = "يرجى ضبط رقم RIP من لوحة المشرف",
-    val supportContact: String = "laminedz.19@gmail.com",
+    val ccpAccount: String = "سيتم إدراج رقم الحساب البريدي قريباً",
+    val baridiMobRip: String = "سيتم إدراج رقم بريدي موب قريباً",
+    val supportContact: String = "الدعم الفني — OstoraDz",
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
@@ -263,17 +300,147 @@ data class LessonNote(
     val domain: String = "أنشطة عددية",
     val sequenceTitle: String = "",
     val resourceTitle: String = "",
+    val noteNumber: String = "",
     val templateStyle: String = NoteTemplateStyle.STANDARD.code,
     val durationMinutes: Long = 60L,
     val targetCompetency: String = "",
     val warmUpStage: String = "",
+    val warmUpEval: String = "",
     val discoveryStage: String = "",
+    val discoveryEval: String = "",
     val summaryStage: String = "",
+    val summaryEval: String = "",
     val applicationStage: String = "",
+    val applicationEval: String = "",
+    val expectedDifficulties: String = "",
+    val teachingTools: String = "",
     val pedagogicalNotes: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    /** Official 4-stage Ministerial time distribution summing cleanly to durationMinutes. */
+    fun ministerialStageDurationsMinutes(): List<Long> {
+        val total = durationMinutes.coerceIn(15L, 240L)
+        val warm = kotlin.math.round(total * 0.17).toLong().coerceAtLeast(3L)
+        val discovery = kotlin.math.round(total * 0.33).toLong().coerceAtLeast(5L)
+        val summary = kotlin.math.round(total * 0.25).toLong().coerceAtLeast(4L)
+        val application = (total - warm - discovery - summary).coerceAtLeast(3L)
+        return listOf(warm, discovery, summary, application)
+    }
+
+    /** Returns dedicated teachingTools or extracts legacy "الوسائل: ..." line if present in pedagogicalNotes. */
+    fun resolvedTeachingTools(): String {
+        if (teachingTools.isNotBlank()) return teachingTools.trim()
+        val legacyLine = pedagogicalNotes.lineSequence()
+            .firstOrNull { it.trim().startsWith("الوسائل") && it.contains(":") }
+            ?.substringAfter(":", "")
+            ?.trim()
+        return legacyLine?.takeIf { it.isNotBlank() } ?: ""
+    }
+
+    /** Returns remaining pedagogical notes after extracting legacy "الوسائل: ..." line when needed. */
+    fun resolvedPedagogicalNotesWithoutTools(): String {
+        val raw = pedagogicalNotes.trim()
+        if (raw.isBlank()) return ""
+        if (teachingTools.isNotBlank()) return raw
+        return raw.lineSequence()
+            .filterNot { it.trim().startsWith("الوسائل") && it.contains(":") }
+            .joinToString("\n")
+            .trim()
+    }
+
+    private val defaultEvalBundle: StageEvalBundle
+        get() = defaultStageEvaluations(
+            topic = resourceTitle.ifBlank { sequenceTitle }.ifBlank { "الدرس" },
+            domain = domain
+        )
+
+    fun resolvedWarmUpEval(): String =
+        warmUpEval.trim().ifBlank { if (warmUpStage.isNotBlank()) defaultEvalBundle.warmUp else "" }
+
+    fun resolvedDiscoveryEval(): String =
+        discoveryEval.trim().ifBlank { if (discoveryStage.isNotBlank()) defaultEvalBundle.discovery else "" }
+
+    fun resolvedSummaryEval(): String =
+        summaryEval.trim().ifBlank { if (summaryStage.isNotBlank()) defaultEvalBundle.summary else "" }
+
+    fun resolvedApplicationEval(): String =
+        applicationEval.trim().ifBlank { if (applicationStage.isNotBlank()) defaultEvalBundle.application else "" }
+
+    data class StageEvalBundle(
+        val warmUp: String,
+        val discovery: String,
+        val summary: String,
+        val application: String
+    )
+
+    companion object {
+        fun defaultStageEvaluations(topic: String, domain: String): StageEvalBundle {
+            val cleanTopic = topic.trim().ifBlank { "الدرس" }
+            return when {
+                domain.contains("هندس") -> StageEvalBundle(
+                    warmUp = "• ما الخواص أو المعارف الهندسية السابقة اللازمة لفهم ($cleanTopic)؟\n• ارسم شكلاً تمهيدياً وحدد عليه المعطيات الأساسية.",
+                    discovery = "• كيف نوظف المعطيات الهندسية والإنشاء للوصول إلى العلاقة في ($cleanTopic)؟\n• تحقّق من صحة الفرضية المقترحة وفسّر سبب اختيارك.",
+                    summary = "• صُغ نص الخاصية أو المبرهنة الأساسية لـ ($cleanTopic) بدقة.\n• ما الشروط اللازمة لتطبيق هذه الخاصية في برهان هندسي؟",
+                    application = "• حلّ التمرين التطبيقي مع كتابة مراحل البرهان الرياضي بدقة.\n• تحقّق من معقولية القياسات والنتائج المحسوبة."
+                )
+                domain.contains("دوال") || domain.contains("معطيات") || domain.contains("تناسب") -> StageEvalBundle(
+                    warmUp = "• استخرج المعطيات الأساسية من الجدول أو التمثيل المبدئي.\n• ما العلاقة الأولية التي تربط بين المقدارين في هذا النشاط؟",
+                    discovery = "• كيف ننمذج الوضعية المطروحة بعبارة أو جدول أو تمثيل بياني في ($cleanTopic)؟\n• قارن بين طريقتين للحل وحدّد الأنسب والأدق.",
+                    summary = "• اكتب القاعدة أو العبارة الرياضية المميزة لـ ($cleanTopic).\n• كيف ننتقل من القراءة البيانية إلى الحساب الجبري والعكس؟",
+                    application = "• طبّق النموذج المستخلص للإجابة عن أسئلة الوضعية التطبيقية.\n• فسّر دلالة النتيجة العددية أو البيانية في سياق المسألة."
+                )
+                else -> StageEvalBundle(
+                    warmUp = "• أنجز ذهنياً الحسابات التمهيدية اللازمة قبل الشروع في ($cleanTopic).\n• ذكّر بالقاعدة السابقة المرتبطة بهذه العملية واكتشف الخطأ في المثال المقترح.",
+                    discovery = "• استخرج المعطيات العددية اللازمة لبناء مفهوم ($cleanTopic).\n• برّر خطوات الحساب التي اعتمدتها للوصول إلى النتيجة الأولى.",
+                    summary = "• أعد صياغة القاعدة أو الخاصية المستخلصة في ($cleanTopic) مع مثال عددي بسيط.\n• متى تُطبّق هذه القاعدة وما الخطأ الشائع الذي يجب تجنبه؟",
+                    application = "• أنجز التمرين التطبيقي مع إظهار مراحل الحساب بوضوح.\n• تحقّق من صحة النتيجة باستعمال العملية العكسية أو التقدير."
+                )
+            }
+        }
+    }
+}
+
+enum class ExerciseDifficulty(val code: String, val arabicLabel: String) {
+    EASY("EASY", "سهل (تطبيق مباشر)"),
+    MEDIUM("MEDIUM", "متوسط (تدريب)"),
+    HARD("HARD", "متقدّم (تحدّي / شهادة)");
+
+    companion object {
+        fun fromCode(raw: String): ExerciseDifficulty =
+            entries.firstOrNull { it.code == raw } ?: MEDIUM
+    }
+}
+
+enum class AssessmentCorrectionStatus(val arabicLabel: String) {
+    FULL("مصحّح بالكامل ✓"),
+    PARTIAL("تصحيح جزئي"),
+    NONE("بدون تصحيح")
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CustomExercise(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val level: String = MathLevel.AM4.code,
+    val term: String = AcademicTerm.T1.code,
+    val domain: String = "أنشطة عددية",
+    val difficulty: String = ExerciseDifficulty.MEDIUM.code,
+    val title: String = "",
+    val points: Long = 4L,
+    val statement: String = "",
+    val solution: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toExerciseItem(): ExerciseItem = ExerciseItem(
+        title = title.trim().ifBlank { "تمرين مخصص" },
+        points = points.coerceIn(1L, 20L),
+        statement = statement.trim(),
+        solution = solution.trim()
+    )
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -305,7 +472,17 @@ data class AssessmentDoc(
     val exercises: List<ExerciseItem> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    fun correctionStatus(): AssessmentCorrectionStatus {
+        if (exercises.isEmpty()) return AssessmentCorrectionStatus.NONE
+        val solved = exercises.count { it.solution.isNotBlank() }
+        return when {
+            solved == exercises.size -> AssessmentCorrectionStatus.FULL
+            solved > 0 -> AssessmentCorrectionStatus.PARTIAL
+            else -> AssessmentCorrectionStatus.NONE
+        }
+    }
+}
 
 @Keep
 @IgnoreExtraProperties

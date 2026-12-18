@@ -2,7 +2,11 @@ package com.example.data
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import androidx.core.content.FileProvider
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -15,6 +19,26 @@ import java.util.zip.ZipOutputStream
  * Pure native OOXML Microsoft Word (.docx) generator with full Arabic RTL support (<w:bidi/>, <w:rtl/>)
  * and official Algerian Ministry of National Education styling — zero external library bloat.
  */
+data class StudentTermComparison(
+    val studentName: String,
+    val classGroup: String,
+    val level: String,
+    val t1Avg: Double?,
+    val t2Avg: Double?,
+    val t3Avg: Double?
+) {
+    val latestDelta: Double?
+        get() = when {
+            t3Avg != null && t2Avg != null -> t3Avg - t2Avg
+            t3Avg != null && t1Avg != null -> t3Avg - t1Avg
+            t2Avg != null && t1Avg != null -> t2Avg - t1Avg
+            else -> null
+        }
+
+    val latestAvg: Double
+        get() = t3Avg ?: t2Avg ?: t1Avg ?: 0.0
+}
+
 object WordDocxExportHelper {
 
     private const val DOCX_MIME =
@@ -23,7 +47,8 @@ object WordDocxExportHelper {
     fun exportAndShareLessonNoteDocx(
         context: Context,
         note: LessonNote,
-        profile: TeacherProfile?
+        profile: TeacherProfile?,
+        signatureBitmap: Bitmap? = null
     ): Result<File> = runCatching {
         val teacher = profile?.fullName?.ifBlank { "أستاذ الرياضيات" } ?: "أستاذ الرياضيات"
         val wilaya = profile?.wilaya?.ifBlank { "الجزائر" } ?: "الجزائر"
@@ -33,38 +58,53 @@ object WordDocxExportHelper {
         val termLabel = AcademicTerm.fromCode(note.term).arabicLabel
         val styleLabel = NoteTemplateStyle.fromCode(note.templateStyle).arabicLabel
 
+        val media = DocxMediaRegistry()
+        val durations = note.ministerialStageDurationsMinutes()
+        val noteBanner = "المذكرة رقم ${note.noteNumber.ifBlank { "......" }} في مادة الرياضيات"
         val bodyXml = buildString {
             append(ministryHeaderXml())
+            append(titleBannerXml(noteBanner))
             append(
                 infoTableXml(
                     listOf(
                         "مديرية التربية لولاية: $wilaya" to "المؤسسة: $school",
                         "الأستاذ(ة): $teacher" to "السنة الدراسية: $year",
-                        "المستوى: $levelLabel  •  $termLabel" to "الميدان: ${note.domain}",
-                        "المقطع: ${note.sequenceTitle}" to "المدة: ${note.durationMinutes} دقيقة ($styleLabel)"
+                        "الميدان: ${note.domain}" to "المستوى: $levelLabel  •  $termLabel",
+                        "المقطع التعليمي: ${note.sequenceTitle}" to "المدة: ${note.durationMinutes} دقيقة ($styleLabel)",
+                        "المورد المعرفي: ${note.resourceTitle}" to "المرجع: $noteBanner"
                     )
                 )
             )
-            append(titleBannerXml("مذكرة بيداغوجية: ${note.resourceTitle}"))
             append(sectionBlockXml("الكفاءة المستهدفة", sanitizeForWord(note.targetCompetency)))
-            append(
-                stageTableXml(
-                    listOf(
-                        Triple("1) التهيئة ووضعية الانطلاق", "10 د", sanitizeForWord(note.warmUpStage)),
-                        Triple("2) الوضعية التعلمية والبناء", "20 د", sanitizeForWord(note.discoveryStage)),
-                        Triple("3) الحوصلة / المعرفة", "15 د", sanitizeForWord(note.summaryStage)),
-                        Triple("4) استثمار وتطبيق", "15 د", sanitizeForWord(note.applicationStage))
+            val resolvedTools = note.resolvedTeachingTools()
+            if (note.expectedDifficulties.isNotBlank() || resolvedTools.isNotBlank()) {
+                append(
+                    difficultiesAndToolsTableXml(
+                        difficulties = sanitizeForWord(note.expectedDifficulties).ifBlank { "—" },
+                        tools = sanitizeForWord(resolvedTools).ifBlank { "—" }
                     )
                 )
-            )
-            if (note.pedagogicalNotes.isNotBlank()) {
-                append(sectionBlockXml("ملاحظات وتوجيهات بيداغوجية", sanitizeForWord(note.pedagogicalNotes)))
             }
-            append(signatureTableXml(teacher))
+            append(
+                lessonNoteStagesTableXml(
+                    rows = listOf(
+                        listOf("1) التهيئة ووضعية الانطلاق\n(${durations[0]} د)", note.warmUpStage, note.resolvedWarmUpEval()),
+                        listOf("2) الوضعية التعلمية والبناء\n(${durations[1]} د)", note.discoveryStage, note.resolvedDiscoveryEval()),
+                        listOf("3) الحوصلة وإرساء المورد\n(${durations[2]} د)", note.summaryStage, note.resolvedSummaryEval()),
+                        listOf("4) الاستثمار والتقويم\n(${durations[3]} د)", note.applicationStage, note.resolvedApplicationEval())
+                    ),
+                    media = media
+                )
+            )
+            val remainingNotes = note.resolvedPedagogicalNotesWithoutTools()
+            if (remainingNotes.isNotBlank()) {
+                append(sectionBlockXml("المكتسبات القبلية والتوجيهات البيداغوجية", sanitizeForWord(remainingNotes)))
+            }
+            append(signatureTableXml(teacher, signatureBitmap, media))
         }
 
         val fileName = "OstoraDz_Note_${note.level}_${timestampSlug()}.docx"
-        val file = writeDocxFile(context, fileName, bodyXml)
+        val file = writeDocxFile(context, fileName, bodyXml, media)
         shareDocx(context, file, "مشاركة المذكرة البيداغوجية (Word)")
         file
     }
@@ -73,7 +113,8 @@ object WordDocxExportHelper {
         context: Context,
         doc: AssessmentDoc,
         profile: TeacherProfile?,
-        includeSolutions: Boolean
+        includeSolutions: Boolean,
+        signatureBitmap: Bitmap? = null
     ): Result<File> = runCatching {
         val teacher = profile?.fullName?.ifBlank { "أستاذ الرياضيات" } ?: "أستاذ الرياضيات"
         val wilaya = profile?.wilaya?.ifBlank { "الجزائر" } ?: "الجزائر"
@@ -83,6 +124,7 @@ object WordDocxExportHelper {
         val termLabel = AcademicTerm.fromCode(doc.term).arabicLabel
         val typeLabel = AssessmentType.fromCode(doc.docType).arabicLabel
         val copyTag = if (includeSolutions) "مع التصحيح النموذجي وسلم التنقيط" else "نسخة التلميذ"
+        val media = DocxMediaRegistry()
 
         val bodyXml = buildString {
             append(ministryHeaderXml())
@@ -99,18 +141,21 @@ object WordDocxExportHelper {
 
             doc.exercises.forEachIndexed { idx, ex ->
                 val exHeading = "${ex.title.ifBlank { "التمرين ${idx + 1}" }}  (${ex.points} نقاط)"
-                append(sectionBlockXml(exHeading, sanitizeForWord(ex.statement)))
+                append(sectionBlockWithMediaXml(exHeading, ex.statement, media))
                 if (includeSolutions && ex.solution.isNotBlank()) {
                     append(solutionBoxXml("التصحيح النموذجي:", sanitizeForWord(ex.solution)))
                 }
             }
 
+            if (includeSolutions) {
+                append(signatureTableXml(teacher, signatureBitmap, media))
+            }
             append(paragraphXml("بالتوفيق والنجاح لجميع التلاميذ — إعداد الأستاذ(ة): $teacher", bold = true, center = true, colorHex = "0E5A41"))
         }
 
         val suffix = if (includeSolutions) "Solution" else "Student"
         val fileName = "OstoraDz_${doc.docType}_${doc.level}_${suffix}_${timestampSlug()}.docx"
-        val file = writeDocxFile(context, fileName, bodyXml)
+        val file = writeDocxFile(context, fileName, bodyXml, media)
         shareDocx(context, file, "مشاركة الموضوع بصيغة Word")
         file
     }
@@ -590,10 +635,205 @@ object WordDocxExportHelper {
         file
     }
 
+    /**
+     * Exports a complete Inspection Binder (الحقيبة التفتيشية الشاملة) combining teacher identity,
+     * annual progression, tenure checklist, gradebook stats, assessments, notes, and daily logs.
+     */
+    fun exportAndShareInspectionBinderDocx(
+        context: Context,
+        profile: TeacherProfile?,
+        notes: List<LessonNote>,
+        assessments: List<AssessmentDoc>,
+        logs: List<PedagogicalLog>,
+        grades: List<StudentGrade>,
+        timetableSlots: List<TimetableSlot>,
+        attendanceRecords: List<AttendanceRecord>
+    ): Result<File> = runCatching {
+        val teacher = profile?.fullName?.ifBlank { "أستاذ الرياضيات" } ?: "أستاذ الرياضيات"
+        val wilaya = profile?.wilaya?.ifBlank { "الجزائر" } ?: "الجزائر"
+        val school = profile?.schoolName?.ifBlank { "متوسطة نموذجية" } ?: "متوسطة نموذجية"
+        val year = profile?.academicYear?.ifBlank { "2026 / 2027" } ?: "2026 / 2027"
+        val completedRes = profile?.completedResources.orEmpty().toSet()
+        val tenureDone = profile?.tenureChecklist.orEmpty().toSet()
+        val tenureItems = AlgerianCurriculumCatalog.tenureChecklistItems
+        val tenurePct = if (tenureItems.isEmpty()) 0 else (tenureItems.count { it.key in tenureDone } * 100) / tenureItems.size
+
+        val progressionRows = MathLevel.entries.map { lvl ->
+            val allRes = AlgerianCurriculumCatalog.allResourcesForLevel(lvl)
+            val done = allRes.count { it.key in completedRes }
+            val pct = if (allRes.isEmpty()) 0 else (done * 100) / allRes.size
+            listOf(lvl.arabicLabel, "$done / ${allRes.size}", "$pct%")
+        }
+
+        val termRows = AcademicTerm.entries.map { term ->
+            val tGrades = grades.filter { it.term == term.code }
+            if (tGrades.isEmpty()) {
+                listOf(term.arabicLabel, "0", "—", "—")
+            } else {
+                val avgs = tGrades.map { it.computeTermAverage() }
+                val passPct = (avgs.count { it >= 10.0 } * 100) / avgs.size
+                listOf(
+                    term.arabicLabel,
+                    "${tGrades.size}",
+                    String.format(Locale.US, "%.2f / 20", avgs.average()),
+                    "$passPct%"
+                )
+            }
+        }
+
+        val bodyXml = buildString {
+            append(ministryHeaderXml())
+            append(
+                infoTableXml(
+                    listOf(
+                        "مديرية التربية لولاية: $wilaya" to "المؤسسة: $school",
+                        "الأستاذ(ة): $teacher" to "السنة الدراسية: $year",
+                        "المذكرات: ${notes.size} | الفروض: ${assessments.size}" to "الحصص الأسبوعية: ${timetableSlots.size} | المتابعة: ${attendanceRecords.size}"
+                    )
+                )
+            )
+            append(titleBannerXml("الحقيبة التفتيشية الشاملة لأستاذ مادة الرياضيات"))
+
+            append(sectionBlockXml("1) متابعة تنفيذ التدرج السنوي الوزاري (1م – 4م)", ""))
+            append(
+                customTableXml(
+                    headers = listOf("المستوى" to 3800, "الموارد المنجزة" to 3200, "نسبة الإنجاز" to 2500),
+                    rows = progressionRows
+                )
+            )
+
+            append(sectionBlockXml("2) قائمة جاهزية وثائق التفتيش والترسيم ($tenurePct%)", ""))
+            append(
+                customTableXml(
+                    headers = listOf("الوثيقة البيداغوجية" to 6500, "الوضعية" to 3000),
+                    rows = tenureItems.map { item ->
+                        listOf(item.title, if (item.key in tenureDone) "متوفّرة ✓" else "قيد الإعداد")
+                    }
+                )
+            )
+
+            append(sectionBlockXml("3) ملخص نتائج التلاميذ عبر الفصول الثلاثة", ""))
+            append(
+                customTableXml(
+                    headers = listOf("الفصل" to 2800, "عدد التلاميذ" to 2000, "المعدل العام" to 2500, "نسبة النجاح" to 2200),
+                    rows = termRows
+                )
+            )
+
+            if (notes.isNotEmpty()) {
+                append(
+                    sectionBlockXml(
+                        "4) فهرس المذكرات البيداغوجية المحفوظة (${notes.size})",
+                        notes.take(15).joinToString("\n") { n ->
+                            "• ${MathLevel.fromCode(n.level).shortLabel} (${n.domain}): ${n.resourceTitle}"
+                        }
+                    )
+                )
+            }
+            if (assessments.isNotEmpty()) {
+                append(
+                    sectionBlockXml(
+                        "5) فهرس الفروض والاختبارات المحفوظة (${assessments.size})",
+                        assessments.take(15).joinToString("\n") { a ->
+                            "• ${AssessmentType.fromCode(a.docType).arabicLabel} (${MathLevel.fromCode(a.level).shortLabel}): ${a.title}"
+                        }
+                    )
+                )
+            }
+            if (logs.isNotEmpty()) {
+                append(
+                    sectionBlockXml(
+                        "6) أحدث حصص دفتر النصوص اليومي (${logs.size})",
+                        logs.take(15).joinToString("\n") { l ->
+                            "• [${l.sessionDate}] ${l.classGroup} — ${l.lessonTitle}"
+                        }
+                    )
+                )
+            }
+            append(signatureTableXml(teacher))
+        }
+
+        val fileName = "OstoraDz_Inspection_Binder_${timestampSlug()}.docx"
+        val file = writeDocxFile(context, fileName, bodyXml)
+        shareDocx(context, file, "مشاركة الحقيبة التفتيشية الشاملة (Word)")
+        file
+    }
+
+    /**
+     * Exports a Tri-Term (T1 / T2 / T3) Student Comparison Report as Word (.docx).
+     */
+    fun exportAndShareTermComparisonDocx(
+        context: Context,
+        classLabel: String,
+        comparisons: List<StudentTermComparison>,
+        profile: TeacherProfile?
+    ): Result<File> = runCatching {
+        val teacher = profile?.fullName?.ifBlank { "أستاذ الرياضيات" } ?: "أستاذ الرياضيات"
+        val wilaya = profile?.wilaya?.ifBlank { "الجزائر" } ?: "الجزائر"
+        val school = profile?.schoolName?.ifBlank { "متوسطة نموذجية" } ?: "متوسطة نموذجية"
+        val year = profile?.academicYear?.ifBlank { "2026 / 2027" } ?: "2026 / 2027"
+        fun fmtOpt(v: Double?): String = if (v == null) "—" else String.format(Locale.US, "%.2f", v)
+
+        val improvedCount = comparisons.count { (it.latestDelta ?: 0.0) > 0.25 }
+        val declinedCount = comparisons.count { (it.latestDelta ?: 0.0) < -0.25 }
+
+        val tableRows = comparisons.map { item ->
+            val deltaText = item.latestDelta?.let { d ->
+                when {
+                    d > 0.25 -> "+${String.format(Locale.US, "%.2f", d)} (تحسن)"
+                    d < -0.25 -> "${String.format(Locale.US, "%.2f", d)} (تراجع)"
+                    else -> "${String.format(Locale.US, "%.2f", d)} (مستقر)"
+                }
+            } ?: "—"
+            listOf(
+                item.studentName,
+                item.classGroup,
+                fmtOpt(item.t1Avg),
+                fmtOpt(item.t2Avg),
+                fmtOpt(item.t3Avg),
+                deltaText
+            )
+        }
+
+        val bodyXml = buildString {
+            append(ministryHeaderXml())
+            append(
+                infoTableXml(
+                    listOf(
+                        "مديرية التربية لولاية: $wilaya" to "المؤسسة: $school",
+                        "الأستاذ(ة): $teacher" to "السنة الدراسية: $year",
+                        "القسم: $classLabel" to "المتحسنون: $improvedCount  |  المتراجعون: $declinedCount"
+                    )
+                )
+            )
+            append(titleBannerXml("تقرير مقارنة النتائج عبر الفصول الثلاثة (ف1 / ف2 / ف3)"))
+            append(
+                customTableXml(
+                    headers = listOf(
+                        "اسم التلميذ(ة)" to 2500,
+                        "القسم" to 1100,
+                        "الفصل 1" to 1350,
+                        "الفصل 2" to 1350,
+                        "الفصل 3" to 1350,
+                        "التطوّر" to 1850
+                    ),
+                    rows = tableRows
+                )
+            )
+            append(signatureTableXml(teacher))
+        }
+
+        val fileName = "OstoraDz_Terms_Comparison_${timestampSlug()}.docx"
+        val file = writeDocxFile(context, fileName, bodyXml)
+        shareDocx(context, file, "مشاركة مقارنة الفصول الثلاثة (Word)")
+        file
+    }
+
     private fun customTableXml(
         headers: List<Pair<String, Int>>,
         rows: List<List<String>>
     ): String = buildString {
+        val gridXml = headers.joinToString("") { (_, w) -> "<w:gridCol w:w=\"$w\"/>" }
         append(
             """
             <w:tbl>
@@ -609,6 +849,7 @@ object WordDocxExportHelper {
                   <w:insideV w:val="single" w:sz="4" w:color="C8CFCB"/>
                 </w:tblBorders>
               </w:tblPr>
+              <w:tblGrid>$gridXml</w:tblGrid>
               <w:tr>
             """.trimIndent()
         )
@@ -653,16 +894,26 @@ object WordDocxExportHelper {
         return if (clean.isBlank()) figNotes else "$clean\n$figNotes"
     }
 
-    private fun writeDocxFile(context: Context, fileName: String, bodyXml: String): File {
+    private fun writeDocxFile(
+        context: Context,
+        fileName: String,
+        bodyXml: String,
+        media: DocxMediaRegistry = DocxMediaRegistry()
+    ): File {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val outFile = File(dir, fileName)
 
         ZipOutputStream(FileOutputStream(outFile)).use { zip ->
-            addZipEntry(zip, "[Content_Types].xml", CONTENT_TYPES_XML)
+            addZipEntry(zip, "[Content_Types].xml", buildContentTypesXml(media.items.isNotEmpty()))
             addZipEntry(zip, "_rels/.rels", ROOT_RELS_XML)
-            addZipEntry(zip, "word/_rels/document.xml.rels", DOCUMENT_RELS_XML)
+            addZipEntry(zip, "word/_rels/document.xml.rels", buildDocumentRelsXml(media))
             addZipEntry(zip, "word/styles.xml", STYLES_XML)
             addZipEntry(zip, "word/document.xml", wrapDocumentXml(bodyXml))
+            media.items.forEach { entry ->
+                zip.putNextEntry(ZipEntry("word/${entry.targetPath}"))
+                zip.write(entry.pngBytes)
+                zip.closeEntry()
+            }
         }
         return outFile
     }
@@ -687,7 +938,7 @@ object WordDocxExportHelper {
     private fun timestampSlug(): String =
         SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
 
-    private fun escapeXml(text: String): String = text
+    private fun escapeXml(text: String): String = MathTypesettingHelper.formatForDocument(text)
         .replace("&", "&amp;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")
@@ -719,6 +970,31 @@ object WordDocxExportHelper {
           </w:r>
         </w:p>
     """.trimIndent()
+
+    private fun sectionBlockWithMediaXml(
+        heading: String,
+        rawContent: String,
+        media: DocxMediaRegistry
+    ): String = buildString {
+        val figs = GeometryFigureParser.extractFigures(rawContent)
+        val clean = GeometryFigureParser.stripFigureTokens(rawContent)
+        append(sectionBlockXml(heading, clean))
+        figs.forEach { fig ->
+            val bmp = renderFigureBitmap(fig)
+            val drawingXml = media.registerBitmap(bmp, widthEmu = 4_600_000L, heightEmu = 2_650_000L)
+            append(drawingXml)
+        }
+    }
+
+    private fun renderFigureBitmap(spec: GeometryFigureSpec): Bitmap {
+        val w = 720
+        val h = 420
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        canvas.drawColor(Color.WHITE)
+        GeometryFigureRenderer.draw(canvas, spec, 0f, 0f, w.toFloat(), h.toFloat())
+        return bmp
+    }
 
     private fun sectionBlockXml(heading: String, content: String): String = buildString {
         append(
@@ -764,6 +1040,7 @@ object WordDocxExportHelper {
                   <w:right w:val="single" w:sz="16" w:color="B87B14"/>
                 </w:tblBorders>
               </w:tblPr>
+              <w:tblGrid><w:gridCol w:w="9500"/></w:tblGrid>
               <w:tr>
                 <w:tc>
                   <w:tcPr>
@@ -796,6 +1073,7 @@ object WordDocxExportHelper {
                   <w:insideV w:val="single" w:sz="4" w:color="C8CFCB"/>
                 </w:tblBorders>
               </w:tblPr>
+              <w:tblGrid><w:gridCol w:w="4750"/><w:gridCol w:w="4750"/></w:tblGrid>
             """.trimIndent()
         )
         rows.forEach { (rightCol, leftCol) ->
@@ -823,6 +1101,101 @@ object WordDocxExportHelper {
         append("</w:tbl>")
     }
 
+    private fun difficultiesAndToolsTableXml(
+        difficulties: String,
+        tools: String
+    ): String = customTableXml(
+        headers = listOf(
+            "الصعوبات المتوقعة (من المنهاج والدليل والوثيقة المرافقة)" to 6000,
+            "الوسائل" to 3500
+        ),
+        rows = listOf(listOf(difficulties, tools))
+    )
+
+    private fun lessonNoteStagesTableXml(
+        rows: List<List<String>>,
+        media: DocxMediaRegistry = DocxMediaRegistry()
+    ): String = buildString {
+        val headers = listOf(
+            "المراحل والمدة" to 1600,
+            "سير الدرس" to 5200,
+            "التقويم" to 2700
+        )
+        val gridXml = headers.joinToString("") { (_, w) -> "<w:gridCol w:w=\"$w\"/>" }
+        append(
+            """
+            <w:tbl>
+              <w:tblPr>
+                <w:bidiVisual/>
+                <w:tblW w:w="9500" w:type="dxa"/>
+                <w:tblBorders>
+                  <w:top w:val="single" w:sz="6" w:color="0E5A41"/>
+                  <w:bottom w:val="single" w:sz="6" w:color="0E5A41"/>
+                  <w:left w:val="single" w:sz="6" w:color="0E5A41"/>
+                  <w:right w:val="single" w:sz="6" w:color="0E5A41"/>
+                  <w:insideH w:val="single" w:sz="4" w:color="C8CFCB"/>
+                  <w:insideV w:val="single" w:sz="4" w:color="C8CFCB"/>
+                </w:tblBorders>
+              </w:tblPr>
+              <w:tblGrid>$gridXml</w:tblGrid>
+              <w:tr>
+            """.trimIndent()
+        )
+        headers.forEach { (title, width) ->
+            append(
+                """
+                <w:tc>
+                  <w:tcPr><w:tcW w:w="$width" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="0E5A41"/></w:tcPr>
+                  ${paragraphXml(title, bold = true, center = true, sizeHalfPts = 19, colorHex = "FFFFFF")}
+                </w:tc>
+                """.trimIndent()
+            )
+        }
+        append("</w:tr>")
+        rows.forEachIndexed { rIdx, row ->
+            val bg = if (rIdx % 2 == 0) "FFFFFF" else "F6FBF8"
+            val stageTitle = row.getOrElse(0) { "" }
+            val rawActivity = row.getOrElse(1) { "—" }
+            val rawEval = row.getOrElse(2) { "—" }.ifBlank { "—" }
+
+            val figs = GeometryFigureParser.extractFigures(rawActivity)
+            val cleanActivity = GeometryFigureParser.stripFigureTokens(rawActivity).ifBlank { if (figs.isEmpty()) "—" else "" }
+            val activityXml = buildString {
+                if (cleanActivity.isNotBlank()) {
+                    cleanActivity.lines().filter { it.isNotBlank() }.forEach { line ->
+                        append(paragraphXml(line.trim(), bold = false, center = false, sizeHalfPts = 18, colorHex = "15211D"))
+                    }
+                }
+                figs.forEach { fig ->
+                    val bmp = renderFigureBitmap(fig)
+                    append(media.registerBitmap(bmp, widthEmu = 3_250_000L, heightEmu = 1_880_000L))
+                }
+                if (isEmpty()) append(paragraphXml("—", sizeHalfPts = 18, colorHex = "15211D"))
+            }
+
+            append(
+                """
+                <w:tr>
+                  <w:tc>
+                    <w:tcPr><w:tcW w:w="1600" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="$bg"/></w:tcPr>
+                    ${paragraphXml(stageTitle, bold = true, center = true, sizeHalfPts = 18, colorHex = "09422F")}
+                  </w:tc>
+                  <w:tc>
+                    <w:tcPr><w:tcW w:w="5200" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="$bg"/></w:tcPr>
+                    $activityXml
+                  </w:tc>
+                  <w:tc>
+                    <w:tcPr><w:tcW w:w="2700" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="$bg"/></w:tcPr>
+                    ${paragraphXml(GeometryFigureParser.stripFigureTokens(rawEval).ifBlank { "—" }, bold = false, center = false, sizeHalfPts = 18, colorHex = "15211D")}
+                  </w:tc>
+                </w:tr>
+                """.trimIndent()
+            )
+        }
+        append("</w:tbl>")
+        append(paragraphXml("", sizeHalfPts = 10))
+    }
+
     private fun stageTableXml(rows: List<Triple<String, String, String>>): String = buildString {
         append(
             """
@@ -839,6 +1212,7 @@ object WordDocxExportHelper {
                   <w:insideV w:val="single" w:sz="4" w:color="C8CFCB"/>
                 </w:tblBorders>
               </w:tblPr>
+              <w:tblGrid><w:gridCol w:w="2200"/><w:gridCol w:w="1200"/><w:gridCol w:w="6100"/></w:tblGrid>
               <w:tr>
                 <w:tc>
                   <w:tcPr><w:tcW w:w="2200" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="0E5A41"/></w:tcPr>
@@ -881,8 +1255,18 @@ object WordDocxExportHelper {
         append("</w:tbl>")
     }
 
-    private fun signatureTableXml(teacher: String): String = """
-        <w:p><w:pPr><w:spacing w:before="140" w:after="60"/></w:pPr></w:p>
+    private fun signatureTableXml(
+        teacher: String,
+        signatureBitmap: Bitmap? = null,
+        media: DocxMediaRegistry? = null
+    ): String {
+        val sigDrawing = if (signatureBitmap != null && media != null) {
+            media.registerBitmap(signatureBitmap, widthEmu = 1_300_000L, heightEmu = 430_000L)
+        } else {
+            ""
+        }
+        return """
+        <w:p><w:pPr><w:bidi/><w:spacing w:before="140" w:after="60"/></w:pPr></w:p>
         <w:tbl>
           <w:tblPr>
             <w:bidiVisual/>
@@ -895,13 +1279,15 @@ object WordDocxExportHelper {
               <w:insideV w:val="single" w:sz="4" w:color="C8CFCB"/>
             </w:tblBorders>
           </w:tblPr>
+          <w:tblGrid><w:gridCol w:w="3166"/><w:gridCol w:w="3167"/><w:gridCol w:w="3167"/></w:tblGrid>
           <w:tr>
-            <w:tc><w:tcPr><w:tcW w:w="3166" w:type="dxa"/></w:tcPr>${paragraphXml("إعداد وإمضاء الأستاذ(ة):\n$teacher", bold = true, center = true, sizeHalfPts = 19, colorHex = "09422F")}</w:tc>
+            <w:tc><w:tcPr><w:tcW w:w="3166" w:type="dxa"/></w:tcPr>${paragraphXml("إعداد وإمضاء الأستاذ(ة):\n$teacher", bold = true, center = true, sizeHalfPts = 19, colorHex = "09422F")}$sigDrawing</w:tc>
             <w:tc><w:tcPr><w:tcW w:w="3167" w:type="dxa"/></w:tcPr>${paragraphXml("ختم وتأشيرة المدير(ة):", bold = true, center = true, sizeHalfPts = 19, colorHex = "09422F")}</w:tc>
             <w:tc><w:tcPr><w:tcW w:w="3167" w:type="dxa"/></w:tcPr>${paragraphXml("ملاحظة وتأشيرة المفتش(ة):", bold = true, center = true, sizeHalfPts = 19, colorHex = "09422F")}</w:tc>
           </w:tr>
         </w:tbl>
     """.trimIndent()
+    }
 
     private fun paragraphXml(
         text: String,
@@ -923,6 +1309,7 @@ object WordDocxExportHelper {
                 <w:rPr>
                   <w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>
                   <w:rtl/>
+                  <w:lang w:val="ar-DZ" w:bidi="ar-DZ"/>
                   $boldTag
                   <w:color w:val="$colorHex"/>
                   <w:sz w:val="$sizeHalfPts"/><w:szCs w:val="$sizeHalfPts"/>
@@ -935,7 +1322,11 @@ object WordDocxExportHelper {
 
     private fun wrapDocumentXml(bodyContent: String): String = """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+                    xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+                    xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+                    xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+                    xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
           <w:body>
             $bodyContent
             <w:sectPr>
@@ -947,10 +1338,64 @@ object WordDocxExportHelper {
         </w:document>
     """.trimIndent()
 
-    private const val CONTENT_TYPES_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+    private class DocxMediaEntry(
+        val rId: String,
+        val targetPath: String,
+        val pngBytes: ByteArray
+    )
+
+    private class DocxMediaRegistry {
+        private var nextIndex = 1
+        val items = mutableListOf<DocxMediaEntry>()
+
+        fun registerBitmap(bitmap: Bitmap, widthEmu: Long, heightEmu: Long): String {
+            val idx = nextIndex++
+            val rId = "rIdImg$idx"
+            val targetPath = "media/img_$idx.png"
+            val out = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+            items.add(DocxMediaEntry(rId = rId, targetPath = targetPath, pngBytes = out.toByteArray()))
+            return """
+                <w:p>
+                  <w:pPr><w:jc w:val="center"/><w:spacing w:before="60" w:after="60"/></w:pPr>
+                  <w:r>
+                    <w:drawing>
+                      <wp:inline distT="0" distB="0" distL="0" distR="0">
+                        <wp:extent cx="$widthEmu" cy="$heightEmu"/>
+                        <wp:effectExtent l="0" t="0" r="0" b="0"/>
+                        <wp:docPr id="$idx" name="Figure_$idx"/>
+                        <wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr>
+                        <a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                          <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                            <pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                              <pic:nvPicPr>
+                                <pic:cNvPr id="$idx" name="Figure_$idx.png"/>
+                                <pic:cNvPicPr/>
+                              </pic:nvPicPr>
+                              <pic:blipFill>
+                                <a:blip r:embed="$rId"/>
+                                <a:stretch><a:fillRect/></a:stretch>
+                              </pic:blipFill>
+                              <pic:spPr>
+                                <a:xfrm><a:off x="0" y="0"/><a:ext cx="$widthEmu" cy="$heightEmu"/></a:xfrm>
+                                <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
+                              </pic:spPr>
+                            </pic:pic>
+                          </a:graphicData>
+                        </a:graphic>
+                      </wp:inline>
+                    </w:drawing>
+                  </w:r>
+                </w:p>
+            """.trimIndent()
+        }
+    }
+
+    private fun buildContentTypesXml(hasPngMedia: Boolean): String = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
+  ${if (hasPngMedia) """<Default Extension="png" ContentType="image/png"/>""" else ""}
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
   <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
 </Types>"""
@@ -960,10 +1405,15 @@ object WordDocxExportHelper {
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
 </Relationships>"""
 
-    private const val DOCUMENT_RELS_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
-</Relationships>"""
+    private fun buildDocumentRelsXml(media: DocxMediaRegistry): String = buildString {
+        append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
+        append("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""")
+        append("""<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>""")
+        media.items.forEach { entry ->
+            append("""<Relationship Id="${entry.rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${entry.targetPath}"/>""")
+        }
+        append("""</Relationships>""")
+    }
 
     private const val STYLES_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
@@ -972,6 +1422,7 @@ object WordDocxExportHelper {
       <w:rPr>
         <w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>
         <w:rtl/>
+        <w:lang w:val="ar-DZ" w:bidi="ar-DZ"/>
         <w:sz w:val="22"/>
         <w:szCs w:val="22"/>
       </w:rPr>

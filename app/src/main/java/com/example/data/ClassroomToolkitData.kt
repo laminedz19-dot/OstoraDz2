@@ -169,10 +169,14 @@ data class RevisionSummarySheet(
         durationMinutes = 60L,
         targetCompetency = "مراجعة مركّزة وتثبيت أهم القوانين وتجنّب الأخطاء الشائعة قبل الفرض أو الاختبار.",
         warmUpStage = "أهم القوانين والخواص الأساسية:\n" + keyRules.joinToString("\n") { "• $it" },
+        warmUpEval = "• استرجع شفهياً وعلى الألواح نص القوانين الأساسية الواردة في الملخص.\n• متى نطبّق كل خاصية؟",
         discoveryStage = "أمثلة نموذجية محلولة:\n" + workedExamples.joinToString("\n") { "• $it" },
+        discoveryEval = "• حدّد الخطوة المفتاحية في حل كل مثال نموذجي.\n• اقترح طريقة ثانية إن أمكنت.",
         summaryStage = "أخطاء شائعة يجب تجنّبها يوم الاختبار:\n" + commonMistakes.joinToString("\n") { "⚠ $it" },
+        summaryEval = "• أعطِ مثالاً مضاداً يثبت خطأ كل اعتقاد شائع مذكور.\n• كيف تتحقق من صحة نتيجتك؟",
         applicationStage = "تطبيق سريع: أعد حل الأمثلة أعلاه دون النظر إلى الحل ثم قارن خطواتك.",
-        pedagogicalNotes = "بطاقة مراجعة مركزة جاهزة للتوزيع على التلاميذ — منصة OstoraDz."
+        applicationEval = "• حل التطبيق الفردي في مدة محددة مع احترام الدقة والتعليل والمنهجية.",
+        pedagogicalNotes = "بطاقة مراجعة مركزة جاهزة للتوزيع على التلاميذ."
     )
 }
 

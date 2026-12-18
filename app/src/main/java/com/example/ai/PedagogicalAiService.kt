@@ -73,25 +73,35 @@ class PedagogicalAiService {
         text(
             """
             أنت مفتش ومكوّن خبير في مادة الرياضيات للتعليم المتوسط بالجزائر (منهاج الجيل الثاني: 1م، 2م، 3م، 4م).
-            تكتب جميع المذكرات والفروض والاختبارات والحلول النموذجية باللغة العربية الفصحى السليمة وبدقة رياضية عالية.
+            تكتب جميع المذكرات والفروض والاختبارات والحلول النموذجية باللغة العربية الفصحى السليمة ومن اليمين إلى اليسار (RTL) وبدقة رياضية عالية دون استعمال رموز ماركداون مثل ** أو ## أو ``` .
             استعمل الرموز الرياضية الواضحة مثل: √ و ² و ³ و × و ÷ و ≠ و ≤ و ≥ و ⊥ و // و PGCD و cos و sin و tan.
-            التزم بالهيكلة الرسمية لوزارة التربية الوطنية الجزائرية (التهيئة، الوضعية التعلمية البنائية، الحوصلة والمثال المحلول، الاستثمار والواجب المنزلي، ومؤشرات التقويم).
+            التزم بالهيكلة الرسمية لمذكرة الرياضيات للجيل الثاني لوزارة التربية الوطنية الجزائرية:
+            1) الكفاءة المستهدفة ومؤشراتها،
+            2) الصعوبات المتوقعة المستخلصة من المنهاج الرسمي ودليل الأستاذ والوثيقة المرافقة وسبل معالجتها، وبجانبها يساراً الوسائل الديداكتيكية المستعملة في الحصة (توضعان مباشرة تحت الكفاءة المستهدفة)،
+            3) مراحل سير الدرس الأربع (التهيئة، الوضعية التعلمية البنائية، الحوصلة وإرساء المورد، الاستثمار والتطبيق) مع إرفاق كل مرحلة بعمود خاص بالتقويم يحتوي على أسئلة تقويمية دقيقة،
+            4) الملاحظات والتوجيهات البيداغوجية (المكتسبات القبلية والتوجيهات التنظيمية).
             """.trimIndent()
         )
     }
 
     private val lessonNoteSchema = Schema.obj(
         properties = mapOf(
-            "sequenceTitle" to Schema.string(description = "عنوان المقطع التعليمي الرسمي بالجزائر"),
-            "resourceTitle" to Schema.string(description = "عنوان المورد المعرفي للدرس"),
+            "sequenceTitle" to Schema.string(description = "عنوان المقطع التعليمي الرسمي بالمنهاج الجزائري للجيل الثاني"),
+            "resourceTitle" to Schema.string(description = "عنوان المورد المعرفي للدرس كما ورد في التدرج السنوي"),
             "domain" to Schema.string(description = "الميدان: أنشطة عددية أو أنشطة هندسية أو تنظيم معطيات ودوال"),
-            "durationMinutes" to Schema.integer(description = "المدة الزمنية بالدقائق بين 45 و 120"),
-            "targetCompetency" to Schema.string(description = "الكفاءة المستهدفة والمكتسبات القبلية"),
-            "warmUpStage" to Schema.string(description = "مرحلة التهيئة والتشخيص 10 د مع أسئلة سريعة"),
-            "discoveryStage" to Schema.string(description = "الوضعية التعلمية البنائية 20 د مع خطوات الحل والمناقشة"),
-            "summaryStage" to Schema.string(description = "الحوصلة والقاعدة الرياضية 15 د مع مثال محلول بدقة"),
-            "applicationStage" to Schema.string(description = "استثمار وتطبيق مباشر 15 د مع واجب منزلي مقترح"),
-            "pedagogicalNotes" to Schema.string(description = "مؤشرات التقويم والصعوبات المتوقعة وتوجيهات الأستاذ")
+            "durationMinutes" to Schema.integer(description = "المدة الزمنية للحصة بالدقائق (غالباً 60 دقيقة)"),
+            "targetCompetency" to Schema.string(description = "الكفاءة المستهدفة مصاغة بأفعال إجرائية دقيقة"),
+            "expectedDifficulties" to Schema.string(description = "الصعوبات المتوقعة والأخطاء الشائعة لدى التلاميذ المستخرجة من المنهاج الرسمي ودليل الأستاذ والوثيقة المرافقة مع سبل معالجتها"),
+            "teachingTools" to Schema.string(description = "الوسائل التعليمية والديداكتيكية المستعملة في الحصة (مثل: السبورة، الكتاب المدرسي، الأدوات الهندسية، الألواح، الآلة الحاسبة)"),
+            "warmUpStage" to Schema.string(description = "المرحلة 1 (التهيئة ووضعية الانطلاق): التذكير، نشاط التلميذ، ودور الأستاذ"),
+            "warmUpEval" to Schema.string(description = "أسئلة تقويمية تشخيصية لمرحلة التهيئة ووضعية الانطلاق"),
+            "discoveryStage" to Schema.string(description = "المرحلة 2 (الوضعية التعلمية البنائية): نص الوضعية، التعليمات، سير البناء ودور الأستاذ"),
+            "discoveryEval" to Schema.string(description = "أسئلة تقويمية تكوينية مرافقة لمرحلة الوضعية التعلمية والبناء"),
+            "summaryStage" to Schema.string(description = "المرحلة 3 (الحوصلة وإرساء المعرفة): القاعدة أو الخاصية الرسمية بدقة + مثال محلول خطوة بخطوة"),
+            "summaryEval" to Schema.string(description = "أسئلة تقويمية فورية للتأكد من استيعاب القاعدة أو الخاصية بعد الحوصلة"),
+            "applicationStage" to Schema.string(description = "المرحلة 4 (الاستثمار والتقويم): تمرين تطبيقي في القسم + واجب منزلي"),
+            "applicationEval" to Schema.string(description = "أسئلة تقويمية ختامية ومعايير التحقق من اكتساب الكفاءة في مرحلة الاستثمار"),
+            "pedagogicalNotes" to Schema.string(description = "المكتسبات القبلية والتوجيهات التنظيمية للحصة")
         )
     )
 
@@ -116,7 +126,7 @@ class PedagogicalAiService {
     private fun lessonNoteConfig(level: ThinkingLevel) = generationConfig {
         responseMimeType = "application/json"
         responseSchema = lessonNoteSchema
-        maxOutputTokens = 4096
+        maxOutputTokens = 5120
         thinkingConfig = thinkingConfig {
             thinkingLevel = level
         }
@@ -198,6 +208,39 @@ class PedagogicalAiService {
         )
     }
 
+    private val expectedDifficultiesSchema = Schema.obj(
+        properties = mapOf(
+            "expectedDifficulties" to Schema.string(
+                description = "قائمة الصعوبات المتوقعة والأخطاء الشائعة المستخلصة من المنهاج ودليل الأستاذ والوثيقة المرافقة مع المعالجة البيداغوجية"
+            )
+        )
+    )
+
+    private fun difficultiesConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = expectedDifficultiesSchema
+        maxOutputTokens = 3072
+        thinkingConfig = thinkingConfig {
+            thinkingLevel = level
+        }
+    }
+
+    private val primaryDifficultiesModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = PRIMARY_MODEL,
+            generationConfig = difficultiesConfig(ThinkingLevel.LOW),
+            systemInstruction = systemPrompt
+        )
+    }
+
+    private val fallbackDifficultiesModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FALLBACK_MODEL,
+            generationConfig = difficultiesConfig(ThinkingLevel.MINIMAL),
+            systemInstruction = systemPrompt
+        )
+    }
+
     private fun isTransientAiFailure(e: Exception): Boolean {
         if (e is RequestTimeoutException || e is QuotaExceededException) {
             return true
@@ -244,15 +287,31 @@ class PedagogicalAiService {
         schoolName: String,
         onProgressChars: (Int) -> Unit = {}
     ): LessonNote {
+        val styleGuidance = when (style) {
+            NoteTemplateStyle.STANDARD ->
+                "التزم بالصياغة البيداغوجية القياسية الواضحة والمختصرة المناسبة للتقديم اليومي والتفتيش."
+            NoteTemplateStyle.DETAILED ->
+                "أدرج تفصيلاً دقيقاً لدور الأستاذ ودور المتعلم وصيغة العمل (فردي/ثنائي/فوجي) والأسئلة التقويمية في كل مرحلة."
+            NoteTemplateStyle.REMEDIATION ->
+                "وجّه كل مرحلة نحو تشخيص التعثرات وتثبيت المكتسبات القبلية ومعالجة الأخطاء الشائعة لدى التلاميذ."
+        }
         val prompt = """
-            أنشئ مذكرة بيداغوجية كاملة واحترافية للجيل الثاني في مادة الرياضيات بالجزائر:
+            أنشئ مذكرة بيداغوجية رسمية للجيل الثاني في مادة الرياضيات بالجزائر:
             - المستوى: ${level.arabicLabel} (${level.code})
             - الفصل: ${term.arabicLabel}
-            - الميدان المقترح: $domain
-            - نموذج المذكرة: ${style.arabicLabel}
-            - عنوان الدرس / المورد المطلوب: $topic
-            - الأستاذ المعدّ: $teacherName (${schoolName.ifBlank { "متوسطة" }})
-            احرص على أن تكون الوضعية التعلمية عملية ومرتبطة بالواقع الجزائري، والحوصلة دقيقة مرفقة بمثال محلول، والاستثمار متدرجاً مع واجب منزلي، وملاحظات بيداغوجية تتضمن مؤشرات التقويم والأخطاء الشائعة للتلاميذ.
+            - الميدان: $domain
+            - النمط المطلوب: ${style.arabicLabel} — $styleGuidance
+            - عنوان الدرس / المورد المعرفي: $topic
+            - الأستاذ(ة) المعدّ(ة): $teacherName (${schoolName.ifBlank { "متوسطة" }})
+
+            شروط الصياغة الإلزامية في الحقول:
+            1. اكتب جميع الجمل بالعربية السليمة وباتجاه اليمين إلى اليسار دون علامات ماركداون (** أو ##). ابدأ كل فقرة أو سطر بكلمة عربية أو رقم عربي متبوعاً بنص عربي واضح.
+            2. الكفاءة المستهدفة (targetCompetency): صغها بأفعال إجرائية دقيقة تعكس مركبات الكفاءة الختامية للمقطع.
+            3. الصعوبات المتوقعة (expectedDifficulties): ابحث وحلّل ما ورد في المنهاج الرسمي للجيل الثاني، دليل الأستاذ، والوثيقة المرافقة لمادة الرياضيات (${level.arabicLabel}) حول هذا المورد المعرفي؛ واذكر في أسطر مرتبة (RTL): الصعوبات والعوائق الديداكتيكية المتوقعة لدى التلاميذ، الأخطاء الشائعة المرصودة، وطريقة المعالجة البيداغوجية الرسمية أثناء الحصة.
+            4. الوسائل التعليمية (teachingTools): اذكر بدقة الوسائل الديداكتيكية والمادية والتكنولوجية الملائمة للحصة (السبورة، الكتاب المدرسي، الأدوات الهندسية، الألواح، الآلة الحاسبة، برمجية GeoGebra عند اللزوم).
+            5. مراحل سير الدرس الأربع (warmUpStage, discoveryStage, summaryStage, applicationStage): صُغ سير النشاط ودور الأستاذ والمتعلم لكل مرحلة بوضوح.
+            6. عمود التقويم لكل مرحلة (warmUpEval, discoveryEval, summaryEval, applicationEval): أدرج في كل خانة أسئلة تقويمية قصيرة ومحددة ومرقمة (مثال: • سؤال تقويمي 1...) يطرحها الأستاذ لقياس مدى فهم التلاميذ في تلك المرحلة بالذات.
+            7. الملاحظات والتوجيهات البيداغوجية (pedagogicalNotes): حدّد المكتسبات القبلية والتوجيهات التنظيمية للحصة.
         """.trimIndent()
 
         val jsonText = runWithFallback(primaryNoteModel, fallbackNoteModel) { model ->
@@ -272,21 +331,78 @@ class PedagogicalAiService {
         }
 
         val json = JSONObject(jsonText)
+        val resolvedDomain = json.optString("domain", domain).ifBlank { domain }.take(80)
+        val resolvedResource = json.optString("resourceTitle", topic).ifBlank { topic }.take(180)
+        val defaultEvals = LessonNote.defaultStageEvaluations(resolvedResource, resolvedDomain)
         return LessonNote(
             level = level.code,
             term = term.code,
-            domain = json.optString("domain", domain).ifBlank { domain }.take(80),
+            domain = resolvedDomain,
             sequenceTitle = json.optString("sequenceTitle", "المقطع التعليمي: $topic").take(150),
-            resourceTitle = json.optString("resourceTitle", topic).take(180),
+            resourceTitle = resolvedResource,
             templateStyle = style.code,
             durationMinutes = json.optLong("durationMinutes", 60L).coerceIn(15L, 240L),
             targetCompetency = json.optString("targetCompetency", "").take(500),
             warmUpStage = json.optString("warmUpStage", "").take(2000),
+            warmUpEval = json.optString("warmUpEval", "").ifBlank { defaultEvals.warmUp }.take(1200),
             discoveryStage = json.optString("discoveryStage", "").take(4000),
+            discoveryEval = json.optString("discoveryEval", "").ifBlank { defaultEvals.discovery }.take(1500),
             summaryStage = json.optString("summaryStage", "").take(4000),
+            summaryEval = json.optString("summaryEval", "").ifBlank { defaultEvals.summary }.take(1500),
             applicationStage = json.optString("applicationStage", "").take(4000),
+            applicationEval = json.optString("applicationEval", "").ifBlank { defaultEvals.application }.take(1500),
+            expectedDifficulties = json.optString("expectedDifficulties", "").take(2000),
+            teachingTools = json.optString("teachingTools", "").take(1000),
             pedagogicalNotes = json.optString("pedagogicalNotes", "").take(1500)
         )
+    }
+
+    suspend fun suggestExpectedDifficulties(
+        level: MathLevel,
+        term: AcademicTerm,
+        domain: String,
+        sequenceTitle: String,
+        resourceTitle: String,
+        onProgressChars: (Int) -> Unit = {}
+    ): String {
+        val cleanResource = resourceTitle.trim()
+        val cleanSequence = sequenceTitle.trim()
+        val prompt = """
+            بصفتك مفتشاً ومكوّناً في التعليم المتوسط بالجزائر، استخرج "الصعوبات المتوقعة" بالاعتماد على الوثائق المرجعية الرسمية لوزارة التربية الوطنية (المنهاج الرسمي للرياضيات للجيل الثاني، دليل الأستاذ، والوثيقة المرافقة لمنهاج الرياضيات):
+            - المستوى: ${level.arabicLabel} (${level.code})
+            - الفصل: ${term.arabicLabel}
+            - الميدان: $domain
+            - المقطع التعليمي: ${cleanSequence.ifBlank { "غير محدد" }}
+            - المورد المعرفي / موضوع الدرس: ${cleanResource.ifBlank { cleanSequence }}
+
+            المطلوب في حقل expectedDifficulties (بنص عربي سليم من اليمين إلى اليسار RTL، دون رموز ماركداون ** أو ##):
+            1) من المنهاج والوثيقة المرافقة: اذكر التوجيهات والعوائق الإبستيمولوجية/الديداكتيكية والحدود المنهجية المشار إليها لهذا الدرس.
+            2) من دليل الأستاذ والتشخيص الميداني: عدّد بدقة أبرز الصعوبات والأخطاء الشائعة التي يقع فيها تلاميذ ${level.arabicLabel} عند بناء أو توظيف هذا المورد.
+            3) المعالجة البيداغوجية المقترحة: قدّم إجراءات عملية وأمثلة مضادة لتذليل كل صعوبة أثناء الحصة.
+        """.trimIndent()
+
+        val jsonText = runWithFallback(primaryDifficultiesModel, fallbackDifficultiesModel) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    buffer.append(delta)
+                    onProgressChars(buffer.length)
+                }
+            }
+            buffer.toString()
+        }
+
+        if (jsonText.isBlank()) {
+            throw IllegalStateException("لم يتمكن المساعد الذكي من استخراج الصعوبات المتوقعة، يرجى إعادة المحاولة.")
+        }
+
+        val json = JSONObject(jsonText)
+        val extracted = json.optString("expectedDifficulties", "").trim().take(2000)
+        if (extracted.isBlank()) {
+            throw IllegalStateException("تعذر قراءة الصعوبات المتوقعة، يرجى إعادة المحاولة.")
+        }
+        return extracted
     }
 
     suspend fun generateAssessment(

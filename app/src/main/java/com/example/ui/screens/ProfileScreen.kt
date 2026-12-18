@@ -30,18 +30,27 @@ import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Draw
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WorkspacePremium
+import com.example.security.BiometricLockHelper
+import com.example.ui.components.SignaturePadDialog
+import com.example.ui.components.SignaturePreviewCanvas
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -55,6 +64,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,6 +78,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -77,6 +88,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AlgerianCurriculumCatalog
+import com.example.data.AppThemeMode
 import com.example.data.MathLevel
 import com.example.data.SubscriptionPlan
 import com.example.data.SubscriptionStatus
@@ -100,10 +112,20 @@ fun ProfileScreen(
     accountCreatedTimestamp: Long? = null,
     notesCount: Int,
     assessmentsCount: Int,
+    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    pendingTasksCount: Int = 0,
+    teacherSignatureData: String = "",
+    biometricLockEnabled: Boolean = false,
+    onThemeModeChange: (AppThemeMode) -> Unit = {},
+    onBiometricLockChange: (Boolean) -> Unit = {},
+    onOpenReminders: () -> Unit = {},
     onOpenSubscription: () -> Unit,
+    onSaveSignature: (String) -> Unit = {},
     onSave: (String, String, String, String, List<String>) -> Unit,
     onSignOut: () -> Unit
 ) {
+    val context = LocalContext.current
+    val canUseBiometric = remember(context) { BiometricLockHelper.canAuthenticate(context) }
     var fullName by remember(profile) { mutableStateOf(profile?.fullName.orEmpty()) }
     var wilaya by remember(profile) { mutableStateOf(profile?.wilaya ?: "الجزائر وسط") }
     var schoolName by remember(profile) { mutableStateOf(profile?.schoolName.orEmpty()) }
@@ -115,6 +137,7 @@ fun ProfileScreen(
         )
     }
     var showSignOutConfirm by remember { mutableStateOf(false) }
+    var showSignaturePad by remember { mutableStateOf(false) }
 
     val totalResources = AlgerianCurriculumCatalog.allResourcesCount().coerceAtLeast(1)
     val completedResources = profile?.completedResources?.size ?: 0
@@ -349,11 +372,14 @@ fun ProfileScreen(
             val subStatus = if (isAdmin) {
                 SubscriptionStatus.ACTIVE
             } else {
-                SubscriptionStatus.fromCode(profile?.subscriptionStatus.orEmpty())
+                profile?.effectiveStatus() ?: SubscriptionStatus.TRIAL
             }
+            val isExpired = !isAdmin && (profile?.isSubscriptionExpired() == true)
             val subPlan = SubscriptionPlan.fromCode(profile?.subscriptionPlan.orEmpty())
             val trialDaysLeft = profile?.trialDaysRemaining() ?: 0
+            val activeDaysLeft = profile?.activeDaysRemaining()
             val isActiveTrial = !isAdmin && subStatus == SubscriptionStatus.TRIAL && trialDaysLeft > 0
+            val isActivePaid = !isAdmin && subStatus == SubscriptionStatus.ACTIVE && !isExpired
 
             Card(
                 shape = RoundedCornerShape(18.dp),
@@ -376,7 +402,7 @@ fun ProfileScreen(
                             Icon(
                                 imageVector = when {
                                     isAdmin -> Icons.Rounded.AdminPanelSettings
-                                    subStatus == SubscriptionStatus.ACTIVE -> Icons.Rounded.Verified
+                                    isActivePaid -> Icons.Rounded.Verified
                                     else -> Icons.Rounded.WorkspacePremium
                                 },
                                 contentDescription = null,
@@ -392,7 +418,7 @@ fun ProfileScreen(
                         }
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = if (subStatus == SubscriptionStatus.ACTIVE || isActiveTrial) {
+                            color = if (isAdmin || isActivePaid || isActiveTrial) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
                                 MaterialTheme.colorScheme.secondaryContainer
@@ -401,12 +427,14 @@ fun ProfileScreen(
                             Text(
                                 text = when {
                                     isAdmin -> "مشرف المنصة"
+                                    isActivePaid -> activeDaysLeft?.let { "مفعّل ($it يوم)" } ?: subStatus.arabicLabel
+                                    isExpired -> "منتهي الصلاحية"
                                     isActiveTrial -> "تجريبية ($trialDaysLeft أيام)"
                                     else -> subStatus.arabicLabel
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = if (subStatus == SubscriptionStatus.ACTIVE || isActiveTrial) {
+                                color = if (isAdmin || isActivePaid || isActiveTrial) {
                                     MaterialTheme.colorScheme.onPrimaryContainer
                                 } else {
                                     MaterialTheme.colorScheme.onSecondaryContainer
@@ -418,8 +446,9 @@ fun ProfileScreen(
 
                     Text(
                         text = when {
-                            isAdmin -> "يمكنك توليد رموز التفعيل، مراجعة طلبات الدفع، وتحديث حساب CCP / BaridiMob."
-                            subStatus == SubscriptionStatus.ACTIVE -> "باقتك النشطة: ${subPlan.arabicTitle} — جميع المزايا الاحترافية وتصدير PDF و Word مفعّلة."
+                            isAdmin -> "يمكنك توليد دفعات رموز التفعيل، إدارتها، ومراجعة طلبات الدفع وضبط CCP / BaridiMob."
+                            isActivePaid -> "باقتك النشطة: ${subPlan.arabicTitle} — جميع المزايا وتصدير PDF و Word مفعّلة."
+                            isExpired -> "انتهت صلاحية باقتك السابقة. فعّل رمزاً جديداً أو جدّد الاشتراك عبر بريدي موب و CCP."
                             isActiveTrial -> "أنت في الفترة التجريبية المجانية (متبقي $trialDaysLeft أيام) — جميع مزايا Pro مفتوحة لك."
                             subStatus == SubscriptionStatus.PENDING -> "تم إرسال وصل الدفع وجارٍ مراجعته من طرف الإدارة."
                             else -> "فعّل OstoraDz Pro فوراً برمز اشتراك أو عبر بريدي موب و CCP لفتح التصدير الرسمي."
@@ -432,7 +461,7 @@ fun ProfileScreen(
                         onClick = onOpenSubscription,
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (subStatus == SubscriptionStatus.ACTIVE && !isAdmin) {
+                            containerColor = if (isActivePaid) {
                                 EmeraldPrimary
                             } else {
                                 AmberGold
@@ -452,12 +481,141 @@ fun ProfileScreen(
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = when {
-                                isAdmin -> "فتح لوحة الرموز وإدارة الاشتراكات"
-                                subStatus == SubscriptionStatus.ACTIVE -> "عرض تفاصيل الاشتراك والباقات"
+                                isAdmin -> "فتح لوحة الرموز وإدارة التفعيل"
+                                isActivePaid -> "بطاقة التفعيل والترقية"
                                 else -> "التفعيل برمز أو عبر بريدي موب / CCP"
                             }
                         )
                     }
+                }
+            }
+        }
+
+        // Theme Mode (Dark/Light/System) & Smart Reminders Card
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("profile_theme_reminders_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.DarkMode,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.theme_section_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppThemeMode.entries.forEach { mode ->
+                            val selected = themeMode == mode
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onThemeModeChange(mode) },
+                                label = {
+                                    Text(
+                                        when (mode) {
+                                            AppThemeMode.SYSTEM -> stringResource(R.string.theme_mode_system)
+                                            AppThemeMode.LIGHT -> stringResource(R.string.theme_mode_light)
+                                            AppThemeMode.DARK -> stringResource(R.string.theme_mode_dark)
+                                        }
+                                    )
+                                },
+                                leadingIcon = if (selected) {
+                                    { Icon(Icons.Rounded.Check, contentDescription = null) }
+                                } else null,
+                                modifier = Modifier.testTag("profile_theme_chip_${mode.code}")
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onOpenReminders,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("profile_open_reminders_btn")
+                    ) {
+                        Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (pendingTasksCount > 0) {
+                                "إعداد التنبيهات والمهام ($pendingTasksCount مهام نشطة)"
+                            } else {
+                                "إعداد التنبيهات وتذكيرات الحصص"
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Biometric / Fingerprint Lock Security Card
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("profile_biometric_lock_card")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Fingerprint,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "حماية التطبيق بالبصمة",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (canUseBiometric) {
+                                "يطلب البصمة أو رمز الجهاز عند فتح التطبيق لحماية مذكراتك ودفتر التنقيط."
+                            } else {
+                                "فعّل بصمة أو رمز قفل في إعدادات الهاتف لتشغيل هذه الحماية."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = biometricLockEnabled && canUseBiometric,
+                        onCheckedChange = { enabled -> onBiometricLockChange(enabled) },
+                        enabled = canUseBiometric,
+                        modifier = Modifier.testTag("profile_biometric_lock_switch")
+                    )
                 }
             }
         }
@@ -523,6 +681,114 @@ fun ProfileScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 textAlign = TextAlign.Center
                             )
+                            if (teacherSignatureData.isNotBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFFFAFDFB),
+                                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.65f)
+                                        .height(52.dp)
+                                ) {
+                                    SignaturePreviewCanvas(
+                                        serializedSignature = teacherSignatureData,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Digital Teacher Signature Card
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("profile_signature_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Draw,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "التوقيع الإلكتروني الرسمي للأستاذ(ة)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "يُدمج تلقائياً في خانة إمضاء الأستاذ بالمذكرات والتصحيح النموذجي (PDF و Word).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFFFAFDFB),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(86.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (teacherSignatureData.isNotBlank()) {
+                                SignaturePreviewCanvas(
+                                    serializedSignature = teacherSignatureData,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Text(
+                                    text = "لم يُسجّل أي توقيع إلكتروني بعد",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { showSignaturePad = true },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("open_signature_pad_btn")
+                        ) {
+                            Icon(Icons.Rounded.Draw, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (teacherSignatureData.isBlank()) "رسم التوقيع" else "تعديل التوقيع")
+                        }
+                        if (teacherSignatureData.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = { onSaveSignature("") },
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("clear_signature_btn")
+                            ) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "مسح التوقيع", modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("مسح")
+                            }
                         }
                     }
                 }
@@ -767,6 +1033,17 @@ fun ProfileScreen(
                 ) {
                     Text(stringResource(R.string.action_cancel))
                 }
+            }
+        )
+    }
+
+    if (showSignaturePad) {
+        SignaturePadDialog(
+            initialSerialized = teacherSignatureData,
+            onDismiss = { showSignaturePad = false },
+            onSaveSignature = { encoded ->
+                showSignaturePad = false
+                onSaveSignature(encoded)
             }
         )
     }

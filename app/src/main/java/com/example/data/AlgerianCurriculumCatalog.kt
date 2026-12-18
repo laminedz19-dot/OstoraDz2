@@ -29,7 +29,12 @@ data class StarterNoteTemplate(
     val discoveryStage: String,
     val summaryStage: String,
     val applicationStage: String,
-    val pedagogicalNotes: String
+    val pedagogicalNotes: String,
+    val expectedDifficulties: String = "",
+    val warmUpEval: String = "",
+    val discoveryEval: String = "",
+    val summaryEval: String = "",
+    val applicationEval: String = ""
 )
 
 data class ExerciseBankEntry(

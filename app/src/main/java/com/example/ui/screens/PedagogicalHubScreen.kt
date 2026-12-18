@@ -69,6 +69,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.AcademicTerm
 import com.example.data.AlgerianCurriculumCatalog
+import com.example.data.AssessmentDoc
 import com.example.data.AttendanceRecord
 import com.example.data.LessonNote
 import com.example.data.LogActivityType
@@ -78,6 +79,7 @@ import com.example.data.PedagogicalLog
 import com.example.data.StudentGrade
 import com.example.data.TeacherProfile
 import com.example.data.TimetableSlot
+import com.example.data.WordDocxExportHelper
 import com.example.ui.AiGenerationState
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -94,10 +96,11 @@ fun PedagogicalHubScreen(
     timetableSlots: List<TimetableSlot>,
     attendanceRecords: List<AttendanceRecord> = emptyList(),
     notes: List<LessonNote>,
+    assessments: List<AssessmentDoc> = emptyList(),
     aiState: AiGenerationState = AiGenerationState.Idle,
     onToggleResource: (String) -> Unit,
     onToggleTenureItem: (String) -> Unit,
-    onSaveLog: (PedagogicalLog, () -> Unit) -> Unit,
+    onSaveLog: (PedagogicalLog, String?, () -> Unit) -> Unit,
     onDeleteLog: (String) -> Unit,
     onSaveGrade: (StudentGrade, () -> Unit) -> Unit,
     onDeleteGrade: (String) -> Unit,
@@ -110,6 +113,9 @@ fun PedagogicalHubScreen(
     onSaveAttendance: (AttendanceRecord, () -> Unit) -> Unit = { _, _ -> },
     onDeleteAttendance: (String) -> Unit = {},
     onSyncAttendanceToGradebook: (AttendanceRecord) -> Unit = {},
+    onSyncAllAttendanceToGradebook: (List<AttendanceRecord>) -> Unit = {},
+    onCreateAssessmentWithChart: (AssessmentDoc) -> Unit = {},
+    onOpenReminders: () -> Unit = {},
     onMessage: (String) -> Unit
 ) {
     var editingLog by remember { mutableStateOf<PedagogicalLog?>(null) }
@@ -125,7 +131,7 @@ fun PedagogicalHubScreen(
                 val tabs = listOf(
                     "التدرج السنوي",
                     "دفتر النصوص",
-                    "دفتر التنقيط",
+                    "نقطة — التنقيط",
                     "جدول التوقيت",
                     "الغيابات والمشاركة",
                     "قسم الترسيم",
@@ -157,6 +163,7 @@ fun PedagogicalHubScreen(
             when (selectedSubTab) {
                 0 -> AnnualProgressionTab(
                     profile = profile,
+                    logs = logs,
                     completedResources = profile?.completedResources.orEmpty().toSet(),
                     onToggleResource = onToggleResource,
                     onMessage = onMessage
@@ -187,17 +194,25 @@ fun PedagogicalHubScreen(
                     onSaveSlot = onSaveTimetableSlot,
                     onDeleteSlot = onDeleteTimetableSlot,
                     onLogSlotToDaily = onLogSlotToDaily,
+                    onOpenReminders = onOpenReminders,
                     onMessage = onMessage
                 )
                 4 -> AttendanceTab(
                     records = attendanceRecords,
                     onSaveRecord = onSaveAttendance,
                     onDeleteRecord = onDeleteAttendance,
-                    onSyncToGradebook = onSyncAttendanceToGradebook
+                    onSyncToGradebook = onSyncAttendanceToGradebook,
+                    onSyncAllToGradebook = onSyncAllAttendanceToGradebook
                 )
                 5 -> TenurePrepTab(
                     profile = profile,
                     completedChecklist = profile?.tenureChecklist.orEmpty().toSet(),
+                    notes = notes,
+                    assessments = assessments,
+                    logs = logs,
+                    grades = grades,
+                    timetableSlots = timetableSlots,
+                    attendanceRecords = attendanceRecords,
                     onToggleItem = onToggleTenureItem,
                     onMessage = onMessage
                 )
@@ -205,6 +220,7 @@ fun PedagogicalHubScreen(
                     attendanceRecords = attendanceRecords,
                     grades = grades,
                     onAwardParticipation = { updatedRec -> onSaveAttendance(updatedRec) {} },
+                    onCreateAssessmentWithChart = onCreateAssessmentWithChart,
                     onMessage = onMessage
                 )
             }
@@ -239,9 +255,10 @@ fun PedagogicalHubScreen(
     if (editingLog != null) {
         PedagogicalLogEditorDialog(
             initialLog = editingLog!!,
+            completedResources = profile?.completedResources.orEmpty().toSet(),
             onDismiss = { editingLog = null },
-            onSave = { updated ->
-                onSaveLog(updated) { editingLog = null }
+            onSave = { updated, resKey ->
+                onSaveLog(updated, resKey) { editingLog = null }
             }
         )
     }
@@ -251,6 +268,7 @@ fun PedagogicalHubScreen(
 @Composable
 private fun AnnualProgressionTab(
     profile: TeacherProfile?,
+    logs: List<PedagogicalLog>,
     completedResources: Set<String>,
     onToggleResource: (String) -> Unit,
     onMessage: (String) -> Unit
@@ -261,6 +279,16 @@ private fun AnnualProgressionTab(
     val allLevelResources = AlgerianCurriculumCatalog.allResourcesForLevel(selectedLevel)
     val doneInLevel = allLevelResources.count { it.key in completedResources }
     val percent = if (allLevelResources.isEmpty()) 0 else (doneInLevel * 100) / allLevelResources.size
+    val expectedPercent = remember { computeExpectedAnnualPercent() }
+    val pacingDelta = percent - expectedPercent
+    val pacingStatusText = when {
+        pacingDelta >= 5 -> "متقدم على التدرج (+$pacingDelta%)"
+        pacingDelta <= -8 -> "متأخر عن التدرج ($pacingDelta%)"
+        else -> "مطابق للتدرج الوزاري"
+    }
+    val levelLogsCount = remember(logs, selectedLevel) {
+        logs.count { it.level == selectedLevel.code }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -307,11 +335,11 @@ private fun AnnualProgressionTab(
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "تم إنجاز $doneInLevel من أصل ${allLevelResources.size} مورد معرفي وزاري",
+                        text = "تم إنجاز $doneInLevel من أصل ${allLevelResources.size} مورد معرفي وزاري • حصص دفتر النصوص: $levelLogsCount",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
                     LinearProgressIndicator(
                         progress = {
                             if (allLevelResources.isEmpty()) 0f
@@ -322,6 +350,35 @@ private fun AnnualProgressionTab(
                             .height(8.dp)
                             .clip(RoundedCornerShape(4.dp))
                     )
+                    Spacer(Modifier.height(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "الوتيرة المتوقعة حالياً: $expectedPercent%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = pacingStatusText,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = when {
+                                    pacingDelta <= -8 -> MaterialTheme.colorScheme.error
+                                    else -> MaterialTheme.colorScheme.primary
+                                }
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(10.dp))
                     FilledTonalButton(
                         onClick = {
@@ -554,6 +611,12 @@ private fun DailyLogTab(
 private fun TenurePrepTab(
     profile: TeacherProfile?,
     completedChecklist: Set<String>,
+    notes: List<LessonNote>,
+    assessments: List<AssessmentDoc>,
+    logs: List<PedagogicalLog>,
+    grades: List<StudentGrade>,
+    timetableSlots: List<TimetableSlot>,
+    attendanceRecords: List<AttendanceRecord>,
     onToggleItem: (String) -> Unit,
     onMessage: (String) -> Unit
 ) {
@@ -631,7 +694,7 @@ private fun TenurePrepTab(
                         }
                         Button(
                             onClick = {
-                                com.example.data.WordDocxExportHelper.exportAndShareTenurePortfolioDocx(
+                                WordDocxExportHelper.exportAndShareTenurePortfolioDocx(
                                     context = context,
                                     completedChecklist = completedChecklist,
                                     profile = profile
@@ -644,6 +707,81 @@ private fun TenurePrepTab(
                             Icon(Icons.Rounded.Article, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("عرض حال Word", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Complete 1-Click Inspection Binder Card
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("inspection_binder_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "الحقيبة التفتيشية الشاملة بضغطة واحدة",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        text = "ملف تجميعي رسمي يضم: الهوية، نسبة التدرج (1م–4م)، ملف الترسيم، فهرس المذكرات (${notes.size}) والفروض (${assessments.size})، إحصائيات النتائج، ودفتر النصوص (${logs.size}).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                PdfExportHelper.exportAndShareInspectionBinder(
+                                    context = context,
+                                    profile = profile,
+                                    notes = notes,
+                                    assessments = assessments,
+                                    logs = logs,
+                                    grades = grades,
+                                    timetableSlots = timetableSlots,
+                                    attendanceRecords = attendanceRecords
+                                ).onFailure { onMessage("تعذر تصدير الحقيبة PDF: ${it.localizedMessage}") }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("export_inspection_binder_pdf_btn")
+                        ) {
+                            Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("تصدير PDF شامل", style = MaterialTheme.typography.labelMedium)
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                WordDocxExportHelper.exportAndShareInspectionBinderDocx(
+                                    context = context,
+                                    profile = profile,
+                                    notes = notes,
+                                    assessments = assessments,
+                                    logs = logs,
+                                    grades = grades,
+                                    timetableSlots = timetableSlots,
+                                    attendanceRecords = attendanceRecords
+                                ).onFailure { onMessage("تعذر تصدير الحقيبة Word: ${it.localizedMessage}") }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("export_inspection_binder_word_btn")
+                        ) {
+                            Icon(Icons.Rounded.Article, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("تصدير Word شامل", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -770,8 +908,9 @@ private fun TenurePrepTab(
 @Composable
 private fun PedagogicalLogEditorDialog(
     initialLog: PedagogicalLog,
+    completedResources: Set<String> = emptySet(),
     onDismiss: () -> Unit,
-    onSave: (PedagogicalLog) -> Unit
+    onSave: (PedagogicalLog, String?) -> Unit
 ) {
     var classGroup by remember { mutableStateOf(initialLog.classGroup) }
     var level by remember { mutableStateOf(initialLog.level) }
@@ -780,6 +919,13 @@ private fun PedagogicalLogEditorDialog(
     var lessonTitle by remember { mutableStateOf(initialLog.lessonTitle) }
     var homeworkNote by remember { mutableStateOf(initialLog.homeworkNote) }
     var observation by remember { mutableStateOf(initialLog.observation) }
+    var selectedResourceKey by remember { mutableStateOf<String?>(null) }
+
+    val pendingResources = remember(level, completedResources) {
+        AlgerianCurriculumCatalog.allResourcesForLevel(MathLevel.fromCode(level))
+            .filter { it.key !in completedResources }
+            .take(12)
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -808,7 +954,10 @@ private fun PedagogicalLogEditorDialog(
                     MathLevel.entries.forEach { lvl ->
                         FilterChip(
                             selected = level == lvl.code,
-                            onClick = { level = lvl.code },
+                            onClick = {
+                                level = lvl.code
+                                selectedResourceKey = null
+                            },
                             label = { Text(lvl.shortLabel) }
                         )
                     }
@@ -821,6 +970,37 @@ private fun PedagogicalLogEditorDialog(
                             onClick = { activityType = act.code },
                             label = { Text(act.arabicLabel) }
                         )
+                    }
+                }
+
+                if (pendingResources.isNotEmpty() && activityType == LogActivityType.LESSON.code) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "ربط تلقائي بمورد من التدرج السنوي (يؤشَّر عند الحفظ):",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(pendingResources, key = { it.key }) { res ->
+                                FilterChip(
+                                    selected = selectedResourceKey == res.key,
+                                    onClick = {
+                                        if (selectedResourceKey == res.key) {
+                                            selectedResourceKey = null
+                                        } else {
+                                            selectedResourceKey = res.key
+                                            lessonTitle = res.title
+                                        }
+                                    },
+                                    label = {
+                                        Text(
+                                            text = res.title,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -884,7 +1064,8 @@ private fun PedagogicalLogEditorDialog(
                                     lessonTitle = lessonTitle,
                                     homeworkNote = homeworkNote,
                                     observation = observation
-                                )
+                                ),
+                                selectedResourceKey
                             )
                         },
                         enabled = classGroup.isNotBlank() && sessionDate.isNotBlank() && lessonTitle.isNotBlank(),
@@ -897,3 +1078,17 @@ private fun PedagogicalLogEditorDialog(
         }
     }
 }
+
+private fun computeExpectedAnnualPercent(): Int {
+    val cal = java.util.Calendar.getInstance()
+    val month = cal.get(java.util.Calendar.MONTH) + 1 // 1..12
+    val day = cal.get(java.util.Calendar.DAY_OF_MONTH)
+    // Approximate Algerian school year progression: mid-September (~9.5) to end of May (~17.8)
+    val schoolMonthsElapsed = when {
+        month >= 9 -> (month - 9) + (day / 30f) - 0.35f
+        month <= 6 -> (month + 3) + (day / 30f) - 0.35f
+        else -> 8.5f // Summer break: 100% expected
+    }
+    return ((schoolMonthsElapsed / 8.5f) * 100f).toInt().coerceIn(5, 100)
+}
+

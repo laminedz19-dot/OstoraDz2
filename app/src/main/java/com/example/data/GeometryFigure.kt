@@ -68,6 +68,12 @@ enum class GeometryShapeType(
         arabicLabel = "مجسم فضائي (هرم / مخروط)",
         defaultLabels = "S,O,A,B,C,D",
         defaultDims = "SO=8cm,AB=6cm,هرم"
+    ),
+    STAT_CHART(
+        code = "STAT_CHART",
+        arabicLabel = "تمثيل إحصائي (أعمدة/دائري/مضلع)",
+        defaultLabels = "8,10,12,14,16",
+        defaultDims = "BAR,3,6,9,7,4,TITLE=توزيع نقاط القسم"
     );
 
     companion object {
@@ -208,6 +214,9 @@ object GeometryFigureRenderer {
             )
             GeometryShapeType.PYRAMID_CONE -> drawPyramidOrCone(
                 canvas, spec, width, height, strokePaint, accentStrokePaint, dashedPaint, dotPaint, labelPaint, dimPaint
+            )
+            GeometryShapeType.STAT_CHART -> drawStatChart(
+                canvas, spec, width, height, gridPaint, strokePaint, accentStrokePaint, dotPaint, labelPaint, dimPaint
             )
         }
 
@@ -836,6 +845,151 @@ object GeometryFigureRenderer {
 
         if (spec.dims.isNotBlank()) {
             canvas.drawText(spec.dims, w * 0.50f, h * 0.94f, dim)
+        }
+    }
+
+    private fun drawStatChart(
+        canvas: Canvas,
+        spec: GeometryFigureSpec,
+        w: Float,
+        h: Float,
+        grid: Paint,
+        stroke: Paint,
+        accent: Paint,
+        dot: Paint,
+        label: Paint,
+        dim: Paint
+    ) {
+        val rawLabels = spec.labels.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val rawDims = spec.dims.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+
+        val firstStyle = rawDims.firstOrNull()?.let { token ->
+            StatChartStyle.entries.firstOrNull { it.code.equals(token, ignoreCase = true) }
+        }
+        val style = firstStyle ?: StatChartStyle.BAR
+        val titleToken = rawDims.firstOrNull { it.startsWith("TITLE=", ignoreCase = true) }
+            ?.substringAfter("=")
+            ?.trim()
+            .orEmpty()
+        val counts = rawDims
+            .drop(if (firstStyle != null) 1 else 0)
+            .filterNot { it.startsWith("TITLE=", ignoreCase = true) }
+            .mapNotNull { it.toIntOrNull()?.coerceAtLeast(0) }
+
+        val pairCount = minOf(rawLabels.size, counts.size).coerceAtLeast(1)
+        val entries = (0 until pairCount).map { idx ->
+            (rawLabels.getOrNull(idx) ?: "${idx + 1}") to (counts.getOrNull(idx) ?: (idx + 2))
+        }
+        val total = entries.sumOf { it.second }.coerceAtLeast(1)
+
+        if (titleToken.isNotBlank()) {
+            canvas.drawText(titleToken, w * 0.50f, h * 0.11f, label)
+        }
+
+        val palette = listOf(
+            Color.parseColor("#0B4F39"),
+            Color.parseColor("#D9820B"),
+            Color.parseColor("#1B7A58"),
+            Color.parseColor("#2B6CB0"),
+            Color.parseColor("#9C4221"),
+            Color.parseColor("#6B46C1"),
+            Color.parseColor("#0D9488")
+        )
+
+        if (style == StatChartStyle.PIE) {
+            val cx = w * 0.36f
+            val cy = h * 0.54f
+            val radius = minOf(w * 0.25f, h * 0.32f)
+            val oval = android.graphics.RectF(cx - radius, cy - radius, cx + radius, cy + radius)
+            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.style = Paint.Style.FILL }
+            val sepPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                this.style = Paint.Style.STROKE
+                strokeWidth = 2f
+            }
+            val legendPaint = Paint(label).apply {
+                textAlign = Paint.Align.LEFT
+                textSize = (h * 0.068f).coerceIn(10f, 15f)
+            }
+            var startAngle = -90f
+            entries.forEachIndexed { idx, (lbl, cnt) ->
+                val sweep = (cnt * 360f) / total.toFloat()
+                fillPaint.color = palette[idx % palette.size]
+                canvas.drawArc(oval, startAngle, sweep, true, fillPaint)
+                canvas.drawArc(oval, startAngle, sweep, true, sepPaint)
+
+                if (idx < 6) {
+                    val ly = h * 0.24f + idx * (h * 0.11f)
+                    val lx = w * 0.68f
+                    canvas.drawRect(lx - 14f, ly - 9f, lx - 2f, ly + 3f, fillPaint)
+                    val pct = (cnt * 100) / total
+                    val deg = ((cnt * 360.0) / total).toInt()
+                    val legendText = if (spec.showMarkings) "$lbl ($pct% • $deg°)" else "$lbl ($cnt)"
+                    canvas.drawText(legendText, lx + 4f, ly + 2f, legendPaint)
+                }
+                startAngle += sweep
+            }
+            canvas.drawCircle(cx, cy, radius, stroke)
+            return
+        }
+
+        // Cartesian plot area for BAR or POLYGON
+        val left = w * 0.14f
+        val right = w * 0.92f
+        val bottom = h * 0.79f
+        val top = h * 0.20f
+        val chartW = (right - left).coerceAtLeast(40f)
+        val chartH = (bottom - top).coerceAtLeast(40f)
+        val maxVal = (entries.maxOfOrNull { it.second } ?: 1).coerceAtLeast(1)
+
+        // Horizontal gridlines
+        for (step in 1..4) {
+            val gy = bottom - chartH * (step / 4f)
+            canvas.drawLine(left, gy, right, gy, grid)
+            val tickVal = ((maxVal * step) / 4f).toInt()
+            canvas.drawText(tickVal.toString(), left - 14f, gy + 4f, dim)
+        }
+        // Axes
+        canvas.drawLine(left, top, left, bottom, stroke)
+        canvas.drawLine(left, bottom, right, bottom, stroke)
+
+        val slotW = chartW / entries.size.toFloat()
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.style = Paint.Style.FILL }
+        val points = mutableListOf<Pair<Float, Float>>()
+
+        entries.forEachIndexed { idx, (lbl, cnt) ->
+            val ratio = cnt.toFloat() / maxVal.toFloat()
+            val cx = left + slotW * (idx + 0.5f)
+            val cy = bottom - chartH * ratio
+            points.add(cx to cy)
+
+            if (style == StatChartStyle.BAR) {
+                val barHalfW = (slotW * 0.30f).coerceIn(6f, 28f)
+                fillPaint.color = palette[idx % palette.size]
+                canvas.drawRect(cx - barHalfW, cy, cx + barHalfW, bottom, fillPaint)
+                canvas.drawRect(cx - barHalfW, cy, cx + barHalfW, bottom, stroke)
+            }
+
+            if (spec.showMarkings) {
+                canvas.drawText(cnt.toString(), cx, cy - 8f, dim)
+            }
+            val shortLbl = if (lbl.length > 8) lbl.take(7) + "…" else lbl
+            canvas.drawText(shortLbl, cx, bottom + 18f, label)
+        }
+
+        if (style == StatChartStyle.POLYGON && points.size >= 2) {
+            for (i in 0 until points.lastIndex) {
+                canvas.drawLine(
+                    points[i].first,
+                    points[i].second,
+                    points[i + 1].first,
+                    points[i + 1].second,
+                    accent
+                )
+            }
+            points.forEach { (px, py) ->
+                canvas.drawCircle(px, py, 4.5f, dot)
+            }
         }
     }
 }

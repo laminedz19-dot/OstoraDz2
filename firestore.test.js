@@ -417,6 +417,8 @@ test("ActivationCodes & TRIAL: new TRIAL succeeds, atomic code redemption succee
   const codeDoc = {
     code: codeId,
     planId: "ANNUAL",
+    durationDays: 365,
+    disabled: false,
     redeemed: false,
     redeemedByUid: "",
     redeemedByName: "",
@@ -435,6 +437,39 @@ test("ActivationCodes & TRIAL: new TRIAL succeeds, atomic code redemption succee
   await assertSucceeds(verifiedAdminDb.collection("activation_codes").doc(codeId).set(codeDoc));
   await assertSucceeds(verifiedAdminDb.collection("activation_codes").get());
 
+  // Admin disables code -> Alice cannot redeem disabled code -> Admin re-enables it
+  await assertSucceeds(
+    verifiedAdminDb.collection("activation_codes").doc(codeId).update({
+      disabled: true,
+      updatedAt: new Date(Date.now() - 2500),
+    })
+  );
+  const disabledBatch = aliceDb.batch();
+  disabledBatch.update(aliceDb.collection("activation_codes").doc(codeId), {
+    redeemed: true,
+    redeemedByUid: ALICE_UID,
+    redeemedByName: "الأستاذ محمد أمين",
+    redeemedByEmail: "alice@example.com",
+    redeemedAt: new Date(Date.now() - 2200),
+    updatedAt: new Date(Date.now() - 2200),
+  });
+  disabledBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+    subscriptionStatus: "ACTIVE",
+    subscriptionPlan: "ANNUAL",
+    activatedCode: codeId,
+    activatedAt: new Date(Date.now() - 2200),
+    expiresAt: new Date(Date.now() + 365 * 86400 * 1000),
+    updatedAt: new Date(Date.now() - 2200),
+  });
+  await assertFails(disabledBatch.commit());
+
+  await assertSucceeds(
+    verifiedAdminDb.collection("activation_codes").doc(codeId).update({
+      disabled: false,
+      updatedAt: new Date(Date.now() - 2100),
+    })
+  );
+
   // Alice trying to activate profile WITHOUT redeeming code atomically must FAIL
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
@@ -452,12 +487,15 @@ test("ActivationCodes & TRIAL: new TRIAL succeeds, atomic code redemption succee
     redeemedByUid: ALICE_UID,
     redeemedByName: "الأستاذ محمد أمين",
     redeemedByEmail: "alice@example.com",
+    redeemedAt: new Date(Date.now() - 1500),
     updatedAt: new Date(Date.now() - 1500),
   });
   badPlanBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
     subscriptionStatus: "ACTIVE",
     subscriptionPlan: "TENURE_PRO",
     activatedCode: codeId,
+    activatedAt: new Date(Date.now() - 1500),
+    expiresAt: new Date(Date.now() + 365 * 86400 * 1000),
     updatedAt: new Date(Date.now() - 1500),
   });
   await assertFails(badPlanBatch.commit());
@@ -469,12 +507,15 @@ test("ActivationCodes & TRIAL: new TRIAL succeeds, atomic code redemption succee
     redeemedByUid: ALICE_UID,
     redeemedByName: "الأستاذ محمد أمين",
     redeemedByEmail: "alice@example.com",
+    redeemedAt: new Date(Date.now() - 1000),
     updatedAt: new Date(Date.now() - 1000),
   });
   goodBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
     subscriptionStatus: "ACTIVE",
     subscriptionPlan: "ANNUAL",
     activatedCode: codeId,
+    activatedAt: new Date(Date.now() - 1000),
+    expiresAt: new Date(Date.now() + 365 * 86400 * 1000),
     updatedAt: new Date(Date.now() - 1000),
   });
   await assertSucceeds(goodBatch.commit());
@@ -486,15 +527,61 @@ test("ActivationCodes & TRIAL: new TRIAL succeeds, atomic code redemption succee
     redeemedByUid: BOB_UID,
     redeemedByName: "بوب",
     redeemedByEmail: "bob@example.com",
+    redeemedAt: new Date(Date.now() - 500),
     updatedAt: new Date(Date.now() - 500),
   });
   reuseBatch.update(bobDb.collection("users").doc(BOB_UID), {
     subscriptionStatus: "ACTIVE",
     subscriptionPlan: "ANNUAL",
     activatedCode: codeId,
+    activatedAt: new Date(Date.now() - 500),
+    expiresAt: new Date(Date.now() + 365 * 86400 * 1000),
     updatedAt: new Date(Date.now() - 500),
   });
   await assertFails(reuseBatch.commit());
+});
+
+test("Exclusive admin email & one-time 3-day trial upgrade on FREE accounts", async () => {
+  const otherVerifiedUserDb = testEnv.authenticatedContext("other_teacher_99", {
+    email: "teacher@example.com",
+    email_verified: true,
+  }).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+
+  // Even if another user tries admin operations, all admin collections deny them
+  await assertFails(otherVerifiedUserDb.collection("subscription_requests").get());
+  await assertFails(otherVerifiedUserDb.collection("activation_codes").get());
+  await assertFails(
+    otherVerifiedUserDb.collection("app_settings").doc("payment_config").set({
+      accountHolder: "Other",
+      ccpAccount: "123",
+      baridiMobRip: "00799999000000000123",
+      supportContact: "other@example.com",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Existing FREE profile can upgrade once to 3-day TRIAL with trialStartedAt
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set(validProfile(ALICE_UID, created))
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      subscriptionStatus: "TRIAL",
+      subscriptionPlan: "NONE",
+      trialStartedAt: new Date(Date.now() - 500),
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Cannot reset or re-extend trialStartedAt a second time
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      trialStartedAt: new Date(Date.now() - 100),
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
 });
 
 

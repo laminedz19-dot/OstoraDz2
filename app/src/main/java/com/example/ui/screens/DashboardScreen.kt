@@ -26,21 +26,27 @@ import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.HowToReg
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -96,6 +102,11 @@ fun DashboardScreen(
     grades: List<StudentGrade> = emptyList(),
     timetableSlots: List<TimetableSlot> = emptyList(),
     attendanceCount: Int = 0,
+    isDarkTheme: Boolean = false,
+    pendingTasksCount: Int = 0,
+    onToggleDarkTheme: () -> Unit = {},
+    onOpenReminders: () -> Unit = {},
+    onOpenMisconceptions: () -> Unit = {},
     onOpenProfile: () -> Unit,
     onOpenSubscription: () -> Unit,
     onOpenAiAssistant: (Int) -> Unit = {},
@@ -286,6 +297,73 @@ fun DashboardScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        // Quick Utility Strip: Dark Mode & Smart Reminders
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 1.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clickable(onClick = onToggleDarkTheme)
+                        .testTag("dashboard_theme_toggle_btn")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            contentDescription = stringResource(R.string.cd_toggle_theme),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (isDarkTheme) "الوضع النهاري" else "الوضع الليلي",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 1.dp,
+                    modifier = Modifier
+                        .weight(1.25f)
+                        .heightIn(min = 48.dp)
+                        .clickable(onClick = onOpenReminders)
+                        .testTag("dashboard_reminders_btn")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = stringResource(R.string.cd_reminders),
+                            tint = AmberGold,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (pendingTasksCount > 0) "التنبيهات والمهام ($pendingTasksCount)" else "التنبيهات والمهام",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
@@ -581,14 +659,18 @@ fun DashboardScreen(
             }
         }
 
-        // Pro Membership, 7-Day Trial & Activation Code Banner Card
+        // Pro Membership, 3-Day Trial & Activation Code Banner Card
         item {
+            val effectiveStatus = if (isAdmin) SubscriptionStatus.ACTIVE else (profile?.effectiveStatus() ?: subStatus)
+            val isExpired = !isAdmin && (profile?.isSubscriptionExpired() == true)
             val trialDaysLeft = profile?.trialDaysRemaining() ?: 0
-            val isActiveTrial = !isAdmin && subStatus == SubscriptionStatus.TRIAL && trialDaysLeft > 0
+            val activeDaysLeft = profile?.activeDaysRemaining()
+            val isActiveTrial = !isAdmin && effectiveStatus == SubscriptionStatus.TRIAL && trialDaysLeft > 0
+            val isActivePaid = !isAdmin && effectiveStatus == SubscriptionStatus.ACTIVE && !isExpired
             Card(
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = if (subStatus == SubscriptionStatus.ACTIVE || isActiveTrial) {
+                    containerColor = if (isAdmin || isActivePaid || isActiveTrial) {
                         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
                     } else {
                         MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
@@ -615,7 +697,7 @@ fun DashboardScreen(
                             Icon(
                                 imageVector = when {
                                     isAdmin -> Icons.Rounded.AdminPanelSettings
-                                    subStatus == SubscriptionStatus.ACTIVE -> Icons.Rounded.Verified
+                                    isActivePaid -> Icons.Rounded.Verified
                                     else -> Icons.Rounded.Payments
                                 },
                                 contentDescription = null,
@@ -629,9 +711,13 @@ fun DashboardScreen(
                         Text(
                             text = when {
                                 isAdmin -> "إدارة اشتراكات ورموز تفعيل OstoraDz Pro"
-                                subStatus == SubscriptionStatus.ACTIVE -> "عضوية OstoraDz Pro مفعّلة (${subPlan.arabicTitle})"
-                                isActiveTrial -> "فترة تجريبية مجانية • متبقي $trialDaysLeft أيام"
-                                subStatus == SubscriptionStatus.PENDING -> "طلب الدفع قيد المراجعة"
+                                isActivePaid -> {
+                                    val daysTag = activeDaysLeft?.let { " • متبقي $it يوم" } ?: ""
+                                    "عضوية OstoraDz Pro مفعّلة (${subPlan.arabicTitle})$daysTag"
+                                }
+                                isExpired -> "انتهت صلاحية الاشتراك • جدّد الآن"
+                                isActiveTrial -> "فترة تجريبية مجانية (${TeacherProfile.TRIAL_DAYS} أيام) • متبقي $trialDaysLeft أيام"
+                                effectiveStatus == SubscriptionStatus.PENDING -> "طلب الدفع قيد المراجعة"
                                 else -> "فعّل اشتراكك برمز فوري أو عبر بريدي موب / CCP"
                             },
                             style = MaterialTheme.typography.titleSmall,
@@ -641,10 +727,11 @@ fun DashboardScreen(
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = when {
-                                isAdmin -> "ولّد رموز التفعيل، واضبط CCP/RIP، وراجع طلبات الأساتذة"
-                                subStatus == SubscriptionStatus.ACTIVE -> "تصدير PDF غير محدود للمذكرات والفروض بالترويسة الرسمية"
-                                isActiveTrial -> "جميع مزايا Pro مفتوحة مجاناً • انقر لإدخال رمز تفعيل أو الترقية"
-                                subStatus == SubscriptionStatus.PENDING -> "انقر لمتابعة حالة وصل الدفع الخاص بك أو التفعيل برمز"
+                                isAdmin -> "ولّد دفعات رموز التفعيل، واضبط CCP/RIP، وراجع طلبات الأساتذة"
+                                isActivePaid -> "تصدير PDF و Word غير محدود للمذكرات والفروض + بطاقة التفعيل"
+                                isExpired -> "انقر لإدخال رمز تجديد جديد أو إرسال وصل الدفع"
+                                isActiveTrial -> "جميع مزايا Pro وتوليد الذكاء الاصطناعي وتصدير PDF مفتوحة مجاناً"
+                                effectiveStatus == SubscriptionStatus.PENDING -> "انقر لمتابعة حالة وصل الدفع الخاص بك أو التفعيل برمز"
                                 else -> "تفعيل فوري برمز اشتراك أو عبر بريدي موب و CCP ابتداءً من 1200 دج"
                             },
                             style = MaterialTheme.typography.bodySmall,
@@ -694,11 +781,11 @@ fun DashboardScreen(
                             .weight(1f)
                             .testTag("tool_gradebook"),
                         icon = Icons.Rounded.Assessment,
-                        title = "دفتر التنقيط والتحليل",
+                        title = "نقطة — تحليل النتائج",
                         subtitle = if (overallClassAverage != null) {
                             "${grades.size} تلميذ • المعدل ${String.format(Locale.US, "%.2f", overallClassAverage)}/20"
                         } else {
-                            "حساب المعدلات وتقارير مجلس القسم"
+                            "استيراد Excel، التقديرات، وتقارير PDF"
                         },
                         accent = MaterialTheme.colorScheme.tertiary,
                         onClick = { onNavigateToPedagogy(2) }
@@ -762,6 +849,31 @@ fun DashboardScreen(
                         subtitle = "استخراج من الكتاب أو تصحيح ورقة تلميذ",
                         accent = AmberGold,
                         onClick = onOpenScanner
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ToolLaunchCard(
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("tool_misconceptions_bank"),
+                        icon = Icons.Rounded.Psychology,
+                        title = "بنك الأخطاء الشائعة",
+                        subtitle = "تشخيص 1م–4م وأوراق المعالجة الفورية",
+                        accent = MaterialTheme.colorScheme.secondary,
+                        onClick = onOpenMisconceptions
+                    )
+                    ToolLaunchCard(
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("tool_statistics_lab"),
+                        icon = Icons.Rounded.BarChart,
+                        title = "مختبر الإحصاء التفاعلي",
+                        subtitle = "أعمدة، قطاعات، مضلّع وإدراج بالتمارين",
+                        accent = MaterialTheme.colorScheme.primary,
+                        onClick = { onNavigateToPedagogy(6) }
                     )
                 }
             }

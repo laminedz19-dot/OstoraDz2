@@ -87,6 +87,7 @@ fun TimetableTab(
     onSaveSlot: (TimetableSlot, () -> Unit) -> Unit,
     onDeleteSlot: (String) -> Unit,
     onLogSlotToDaily: (TimetableSlot, String, String, String?) -> Unit,
+    onOpenReminders: () -> Unit = {},
     onMessage: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -146,19 +147,31 @@ fun TimetableTab(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            if (slots.isNotEmpty()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 OutlinedButton(
-                                    onClick = {
-                                        WordDocxExportHelper.exportAndShareTimetableDocx(context, slots, profile)
-                                            .onFailure { onMessage("تعذر تصدير جدول التوقيت: ${it.localizedMessage}") }
-                                    },
+                                    onClick = onOpenReminders,
                                     shape = RoundedCornerShape(10.dp),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                    modifier = Modifier.testTag("export_timetable_word_btn")
+                                    modifier = Modifier.testTag("timetable_reminders_btn")
                                 ) {
-                                    Icon(Icons.Rounded.Article, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Word", style = MaterialTheme.typography.labelSmall)
+                                    Text("تذكيرات", style = MaterialTheme.typography.labelSmall)
+                                }
+                                if (slots.isNotEmpty()) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            WordDocxExportHelper.exportAndShareTimetableDocx(context, slots, profile)
+                                                .onFailure { onMessage("تعذر تصدير جدول التوقيت: ${it.localizedMessage}") }
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier.testTag("export_timetable_word_btn")
+                                    ) {
+                                        Icon(Icons.Rounded.Article, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Word", style = MaterialTheme.typography.labelSmall)
+                                    }
                                 }
                             }
                         }

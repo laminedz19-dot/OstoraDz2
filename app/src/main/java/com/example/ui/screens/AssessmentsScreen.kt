@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -70,27 +71,41 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.rounded.Architecture
 import androidx.compose.material.icons.rounded.Article
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.focus.onFocusChanged
 import com.example.R
 import com.example.data.AcademicTerm
 import com.example.data.AlgerianCurriculumCatalog
+import com.example.data.AssessmentCorrectionStatus
 import com.example.data.AssessmentDoc
 import com.example.data.AssessmentType
 import com.example.data.BemExamCatalog
+import com.example.data.CustomExercise
 import com.example.data.DiagnosticAndLaunchCatalog
+import com.example.data.DigitalExerciseBankCatalog
+import com.example.data.ExerciseBankDomain
+import com.example.data.ExerciseBankSource
+import com.example.data.ExerciseDifficulty
 import com.example.data.ExerciseItem
 import com.example.data.GeometryFigureParser
 import com.example.data.MathLevel
 import com.example.data.PdfExportHelper
+import com.example.data.SignatureHelper
 import com.example.data.TeacherProfile
 import com.example.data.WordDocxExportHelper
 import com.example.ui.components.GeometryFigureCanvas
+import com.example.ui.components.MathText
 import com.example.ui.components.GeometrySketcherDialog
 import com.example.ui.components.MathSymbolToolbar
 
@@ -98,8 +113,10 @@ import com.example.ui.components.MathSymbolToolbar
 @Composable
 fun AssessmentsScreen(
     assessments: List<AssessmentDoc>,
+    customExercises: List<CustomExercise> = emptyList(),
     profile: TeacherProfile?,
     isProActive: Boolean,
+    teacherSignatureData: String = "",
     initialSectionTab: Int = 0,
     pendingAiAssessment: AssessmentDoc? = null,
     onConsumePendingAiAssessment: () -> Unit = {},
@@ -107,12 +124,21 @@ fun AssessmentsScreen(
     onOpenScanner: () -> Unit = {},
     onSaveAssessment: (AssessmentDoc, () -> Unit) -> Unit,
     onDeleteAssessment: (String) -> Unit,
+    onSaveCustomExercise: (CustomExercise, () -> Unit) -> Unit = { _, _ -> },
+    onDeleteCustomExercise: (String) -> Unit = {},
     onRequirePro: () -> Unit,
     onMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val signatureBitmap = remember(teacherSignatureData) {
+        SignatureHelper.renderSignatureBitmap(teacherSignatureData)
+    }
     var sectionTab by remember(initialSectionTab) { mutableIntStateOf(initialSectionTab) }
     var selectedTypeFilter by remember { mutableStateOf<String?>(null) }
+    var selectedLevelFilter by remember { mutableStateOf<String?>(null) }
+    var selectedTermFilter by remember { mutableStateOf<String?>(null) }
+    var onlyCorrectedFilter by remember { mutableStateOf(false) }
+    var assessmentSearch by remember { mutableStateOf("") }
     var selectedBemDomain by remember { mutableStateOf("الكل") }
     var integrationSubMode by remember { mutableIntStateOf(0) }
     var integrationLevel by remember { mutableStateOf(MathLevel.AM4) }
@@ -123,6 +149,19 @@ fun AssessmentsScreen(
     var editingDoc by remember { mutableStateOf<AssessmentDoc?>(null) }
     var previewingDoc by remember { mutableStateOf<AssessmentDoc?>(null) }
 
+    // Generator & Unified Digital Exercise Bank states
+    var showGeneratorSheet by remember { mutableStateOf(false) }
+    var editingCustomExercise by remember { mutableStateOf<CustomExercise?>(null) }
+    var customExLevelFilter by remember { mutableStateOf<MathLevel?>(null) }
+    var bankDomainFilter by remember { mutableStateOf<ExerciseBankDomain?>(null) }
+    var bankSourceFilter by remember { mutableStateOf(ExerciseBankSource.ALL) }
+    var customExDiffFilter by remember { mutableStateOf<ExerciseDifficulty?>(null) }
+    var customExSearch by remember { mutableStateOf("") }
+    var selectedCustomExIds by remember { mutableStateOf(setOf<String>()) }
+    val unifiedBankExercises = remember(customExercises) {
+        DigitalExerciseBankCatalog.buildUnifiedList(customExercises)
+    }
+
     if (pendingAiAssessment != null && editingDoc == null) {
         editingDoc = pendingAiAssessment
         onConsumePendingAiAssessment()
@@ -131,9 +170,24 @@ fun AssessmentsScreen(
     if (editingDoc != null) {
         AssessmentEditorScreen(
             initialDoc = editingDoc!!,
+            customExercises = customExercises,
             onBack = { editingDoc = null },
             onSave = { updated ->
                 onSaveAssessment(updated) { editingDoc = null }
+            },
+            onSaveToCustomBank = { item, lvl, trm ->
+                onSaveCustomExercise(
+                    CustomExercise(
+                        level = lvl,
+                        term = trm,
+                        domain = "أنشطة عددية",
+                        difficulty = ExerciseDifficulty.MEDIUM.code,
+                        title = item.title.ifBlank { "تمرين مخصص" },
+                        points = item.points.coerceIn(1L, 20L),
+                        statement = item.statement,
+                        solution = item.solution
+                    )
+                ) {}
             }
         )
         return
@@ -151,17 +205,43 @@ fun AssessmentsScreen(
             },
             onExportPdf = { withSolutions ->
                 if (isProActive) {
-                    PdfExportHelper.exportAndShareAssessment(context, previewingDoc!!, profile, withSolutions)
-                        .onFailure { onMessage("تعذر تصدير ملف PDF: ${it.localizedMessage}") }
+                    PdfExportHelper.exportAndShareAssessment(
+                        context = context,
+                        assessment = previewingDoc!!,
+                        profile = profile,
+                        includeSolutions = withSolutions,
+                        signatureBitmap = signatureBitmap,
+                        printDirectly = false
+                    ).onFailure { onMessage("تعذر تصدير ملف PDF: ${it.localizedMessage}") }
                 } else {
                     onMessage("تصدير المواضيع بصيغة PDF متاح لمشتركي OstoraDz Pro")
                     onRequirePro()
                 }
             },
+            onPrintPdf = { withSolutions ->
+                if (isProActive) {
+                    PdfExportHelper.exportAndShareAssessment(
+                        context = context,
+                        assessment = previewingDoc!!,
+                        profile = profile,
+                        includeSolutions = withSolutions,
+                        signatureBitmap = signatureBitmap,
+                        printDirectly = true
+                    ).onFailure { onMessage("تعذر الطباعة المباشرة: ${it.localizedMessage}") }
+                } else {
+                    onMessage("الطباعة المباشرة متاحة لمشتركي OstoraDz Pro")
+                    onRequirePro()
+                }
+            },
             onExportWord = { withSolutions ->
                 if (isProActive) {
-                    WordDocxExportHelper.exportAndShareAssessmentDocx(context, previewingDoc!!, profile, withSolutions)
-                        .onFailure { onMessage("تعذر تصدير ملف Word: ${it.localizedMessage}") }
+                    WordDocxExportHelper.exportAndShareAssessmentDocx(
+                        context = context,
+                        doc = previewingDoc!!,
+                        profile = profile,
+                        includeSolutions = withSolutions,
+                        signatureBitmap = signatureBitmap
+                    ).onFailure { onMessage("تعذر تصدير ملف Word: ${it.localizedMessage}") }
                 } else {
                     onMessage("تصدير المواضيع بصيغة Word (.docx) متاح لمشتركي OstoraDz Pro")
                     onRequirePro()
@@ -171,8 +251,21 @@ fun AssessmentsScreen(
         return
     }
 
-    val filtered = remember(assessments, selectedTypeFilter) {
-        assessments.filter { selectedTypeFilter == null || it.docType == selectedTypeFilter }
+    val filtered = remember(assessments, selectedTypeFilter, selectedLevelFilter, selectedTermFilter, onlyCorrectedFilter, assessmentSearch) {
+        val q = assessmentSearch.trim()
+        assessments.filter { doc ->
+            val matchType = selectedTypeFilter == null || doc.docType == selectedTypeFilter
+            val matchLevel = selectedLevelFilter == null || doc.level == selectedLevelFilter
+            val matchTerm = selectedTermFilter == null || doc.term == selectedTermFilter
+            val matchCorrected = !onlyCorrectedFilter || doc.correctionStatus() == AssessmentCorrectionStatus.FULL
+            val matchSearch = q.isBlank() ||
+                doc.title.contains(q, ignoreCase = true) ||
+                doc.exercises.any { it.title.contains(q, ignoreCase = true) || it.statement.contains(q, ignoreCase = true) }
+            matchType && matchLevel && matchTerm && matchCorrected && matchSearch
+        }
+    }
+    val correctedCount = remember(assessments) {
+        assessments.count { it.correctionStatus() == AssessmentCorrectionStatus.FULL }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -186,46 +279,35 @@ fun AssessmentsScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "الفروض، الاختبارات والتقويمات التشخيصية",
-                        style = MaterialTheme.typography.headlineMedium
+                        text = "الفروض والاختبارات المصححة",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "صمّم مواضيعك بسلم التنقيط والتصحيح النموذجي وصدّرها بصيغتي PDF و Word",
+                        text = "ولّد ونظّم الفروض والاختبارات مع التصحيح النموذجي وأضف تمارينك المخصصة لكل مستوى",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    SingleChoiceSegmentedButtonRow(
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("assessments_section_switcher")
                     ) {
-                        SegmentedButton(
-                            selected = sectionTab == 0,
-                            onClick = { sectionTab = 0 },
-                            shape = SegmentedButtonDefaults.itemShape(0, 4)
-                        ) {
-                            Text("مواضيعي", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
-                        }
-                        SegmentedButton(
-                            selected = sectionTab == 1,
-                            onClick = { sectionTab = 1 },
-                            shape = SegmentedButtonDefaults.itemShape(1, 4)
-                        ) {
-                            Text("BEM", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
-                        }
-                        SegmentedButton(
-                            selected = sectionTab == 2,
-                            onClick = { sectionTab = 2 },
-                            shape = SegmentedButtonDefaults.itemShape(2, 4)
-                        ) {
-                            Text("تشخيصية", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
-                        }
-                        SegmentedButton(
-                            selected = sectionTab == 3,
-                            onClick = { sectionTab = 3 },
-                            shape = SegmentedButtonDefaults.itemShape(3, 4)
-                        ) {
-                            Text("إدماج وسلاسل", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                        val tabs = listOf(
+                            0 to "مواضيعي (${assessments.size})",
+                            4 to "بنك التمارين (${unifiedBankExercises.size})",
+                            1 to "BEM",
+                            2 to "تشخيصية",
+                            3 to "إدماج وسلاسل"
+                        )
+                        items(tabs) { (tabIdx, label) ->
+                            FilterChip(
+                                selected = sectionTab == tabIdx,
+                                onClick = { sectionTab = tabIdx },
+                                label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) },
+                                modifier = Modifier.testTag("assessments_tab_$tabIdx")
+                            )
                         }
                     }
 
@@ -234,26 +316,37 @@ fun AssessmentsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
+                            onClick = { showGeneratorSheet = true },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1.25f)
+                                .heightIn(min = 48.dp)
+                                .testTag("exams_open_generator_button")
+                        ) {
+                            Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("مولّد مصحّح", maxLines = 1, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        }
+                        FilledTonalButton(
                             onClick = onOpenAiGenerator,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
-                                .weight(1.3f)
+                                .weight(1.1f)
+                                .heightIn(min = 48.dp)
                                 .testTag("exams_open_ai_button")
                         ) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("توليد بالذكاء الاصطناعي", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("ذكاء اصطناعي", maxLines = 1, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         }
                         FilledTonalButton(
                             onClick = onOpenScanner,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
-                                .weight(1f)
+                                .heightIn(min = 48.dp)
                                 .testTag("exams_open_scanner_button")
                         ) {
-                            Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("ماسح الكاميرا", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Rounded.CameraAlt, contentDescription = "ماسح الكاميرا", modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -454,8 +547,13 @@ fun AssessmentsScreen(
                                 OutlinedButton(
                                     onClick = {
                                         if (isProActive) {
-                                            WordDocxExportHelper.exportAndShareAssessmentDocx(context, doc, profile, false)
-                                                .onFailure { onMessage("تعذر تصدير ملف Word: ${it.localizedMessage}") }
+                                            WordDocxExportHelper.exportAndShareAssessmentDocx(
+                                                context = context,
+                                                doc = doc,
+                                                profile = profile,
+                                                includeSolutions = false,
+                                                signatureBitmap = signatureBitmap
+                                            ).onFailure { onMessage("تعذر تصدير ملف Word: ${it.localizedMessage}") }
                                         } else {
                                             onMessage("تصدير Word (.docx) متاح لمشتركي OstoraDz Pro")
                                             onRequirePro()
@@ -512,24 +610,202 @@ fun AssessmentsScreen(
                         }
                     }
                 )
-            } else {
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        item {
-                            FilterChip(
-                                selected = selectedTypeFilter == null,
-                                onClick = { selectedTypeFilter = null },
-                                label = { Text("الكل") }
-                            )
+            } else if (sectionTab == 4) {
+                digitalExerciseBankItems(
+                    unifiedList = unifiedBankExercises,
+                    selectedDomain = bankDomainFilter,
+                    selectedLevel = customExLevelFilter,
+                    selectedSource = bankSourceFilter,
+                    selectedDifficulty = customExDiffFilter,
+                    searchQuery = customExSearch,
+                    selectedIdsForBuild = selectedCustomExIds,
+                    onSelectDomain = { bankDomainFilter = it },
+                    onSelectLevel = { customExLevelFilter = it },
+                    onSelectSource = { bankSourceFilter = it },
+                    onSelectDifficulty = { customExDiffFilter = it },
+                    onSearchQueryChange = { customExSearch = it },
+                    onToggleSelectForBuild = { id ->
+                        selectedCustomExIds = if (id in selectedCustomExIds) {
+                            selectedCustomExIds - id
+                        } else {
+                            selectedCustomExIds + id
                         }
-                        items(AssessmentType.entries) { type ->
-                            FilterChip(
-                                selected = selectedTypeFilter == type.code,
-                                onClick = {
-                                    selectedTypeFilter = if (selectedTypeFilter == type.code) null else type.code
-                                },
-                                label = { Text(type.arabicLabel) }
+                    },
+                    onClearSelection = { selectedCustomExIds = emptySet() },
+                    onBuildAssessmentFromSelected = { builtDoc ->
+                        selectedCustomExIds = emptySet()
+                        editingDoc = builtDoc
+                    },
+                    onAddCustomExercise = {
+                        editingCustomExercise = CustomExercise(
+                            level = (customExLevelFilter ?: MathLevel.AM4).code,
+                            term = AcademicTerm.T1.code,
+                            domain = bankDomainFilter?.fullLabel ?: "أنشطة عددية"
+                        )
+                    },
+                    onEditCustomExercise = { ex -> editingCustomExercise = ex },
+                    onDeleteCustomExercise = { id ->
+                        selectedCustomExIds = selectedCustomExIds - "custom_$id"
+                        onDeleteCustomExercise(id)
+                    },
+                    onCloneToCustomBank = { ex ->
+                        onSaveCustomExercise(
+                            CustomExercise(
+                                level = ex.level.code,
+                                term = ex.term.code,
+                                domain = ex.domain.fullLabel,
+                                difficulty = ex.difficulty.code,
+                                title = ex.title,
+                                points = ex.item.points.coerceIn(1L, 20L),
+                                statement = ex.item.statement,
+                                solution = ex.item.solution
                             )
+                        ) {}
+                    },
+                    onNotify = onMessage
+                )
+            } else {
+                // Summary KPI bar for organized assessments
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "${assessments.size}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text("إجمالي المواضيع", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "$correctedCount",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                )
+                                Text("مصحّحة بالكامل", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { sectionTab = 4 }
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "${unifiedBankExercises.size}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Text("بنك التمارين", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+
+                // Search bar
+                item {
+                    OutlinedTextField(
+                        value = assessmentSearch,
+                        onValueChange = { assessmentSearch = it },
+                        placeholder = { Text("ابحث بالعنوان أو نص التمرين…") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        trailingIcon = if (assessmentSearch.isNotBlank()) {
+                            {
+                                IconButton(onClick = { assessmentSearch = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "مسح البحث")
+                                }
+                            }
+                        } else null,
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("assessments_search_input")
+                    )
+                }
+
+                // Level & Term & Corrected-only filters
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item {
+                                FilterChip(
+                                    selected = selectedLevelFilter == null,
+                                    onClick = { selectedLevelFilter = null },
+                                    label = { Text("كل المستويات", style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                            items(MathLevel.entries) { lvl ->
+                                FilterChip(
+                                    selected = selectedLevelFilter == lvl.code,
+                                    onClick = {
+                                        selectedLevelFilter = if (selectedLevelFilter == lvl.code) null else lvl.code
+                                    },
+                                    label = { Text(lvl.shortLabel, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                            item {
+                                FilterChip(
+                                    selected = onlyCorrectedFilter,
+                                    onClick = { onlyCorrectedFilter = !onlyCorrectedFilter },
+                                    label = { Text("المصحّحة فقط ✓", style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item {
+                                FilterChip(
+                                    selected = selectedTermFilter == null,
+                                    onClick = { selectedTermFilter = null },
+                                    label = { Text("كل الفصول", style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                            items(AcademicTerm.entries) { tr ->
+                                FilterChip(
+                                    selected = selectedTermFilter == tr.code,
+                                    onClick = {
+                                        selectedTermFilter = if (selectedTermFilter == tr.code) null else tr.code
+                                    },
+                                    label = { Text(tr.arabicLabel, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                            items(AssessmentType.entries) { type ->
+                                FilterChip(
+                                    selected = selectedTypeFilter == type.code,
+                                    onClick = {
+                                        selectedTypeFilter = if (selectedTypeFilter == type.code) null else type.code
+                                    },
+                                    label = { Text(type.arabicLabel, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
                         }
                     }
                 }
@@ -619,8 +895,13 @@ fun AssessmentsScreen(
                             onEdit = { editingDoc = doc },
                             onExportStudentPdf = {
                                 if (isProActive) {
-                                    PdfExportHelper.exportAndShareAssessment(context, doc, profile, false)
-                                        .onFailure { onMessage("تعذر تصدير PDF: ${it.localizedMessage}") }
+                                    PdfExportHelper.exportAndShareAssessment(
+                                        context = context,
+                                        assessment = doc,
+                                        profile = profile,
+                                        includeSolutions = false,
+                                        signatureBitmap = signatureBitmap
+                                    ).onFailure { onMessage("تعذر تصدير PDF: ${it.localizedMessage}") }
                                 } else {
                                     onMessage("تصدير المواضيع بصيغة PDF متاح لمشتركي OstoraDz Pro")
                                     onRequirePro()
@@ -628,12 +909,23 @@ fun AssessmentsScreen(
                             },
                             onExportSolutionPdf = {
                                 if (isProActive) {
-                                    PdfExportHelper.exportAndShareAssessment(context, doc, profile, true)
-                                        .onFailure { onMessage("تعذر تصدير PDF: ${it.localizedMessage}") }
+                                    PdfExportHelper.exportAndShareAssessment(
+                                        context = context,
+                                        assessment = doc,
+                                        profile = profile,
+                                        includeSolutions = true,
+                                        signatureBitmap = signatureBitmap
+                                    ).onFailure { onMessage("تعذر تصدير PDF: ${it.localizedMessage}") }
                                 } else {
                                     onMessage("تصدير التصحيح النموذجي بصيغة PDF متاح لمشتركي OstoraDz Pro")
                                     onRequirePro()
                                 }
+                            },
+                            onDuplicate = {
+                                editingDoc = doc.copy(
+                                    id = "",
+                                    title = "${doc.title} (نسخة)"
+                                )
                             },
                             onDelete = { onDeleteAssessment(doc.id) }
                         )
@@ -644,21 +936,28 @@ fun AssessmentsScreen(
 
         FloatingActionButton(
             onClick = {
-                editingDoc = AssessmentDoc(
-                    title = "الفرض المحروس الأول في مادة الرياضيات",
-                    docType = AssessmentType.TEST.code,
-                    level = MathLevel.AM4.code,
-                    term = AcademicTerm.T1.code,
-                    durationLabel = "1 ساعة",
-                    exercises = listOf(
-                        ExerciseItem(
-                            title = "التمرين الأول",
-                            points = 6L,
-                            statement = "",
-                            solution = ""
+                if (sectionTab == 4) {
+                    editingCustomExercise = CustomExercise(
+                        level = (customExLevelFilter ?: MathLevel.AM4).code,
+                        term = AcademicTerm.T1.code
+                    )
+                } else {
+                    editingDoc = AssessmentDoc(
+                        title = "الفرض المحروس الأول في مادة الرياضيات",
+                        docType = AssessmentType.TEST.code,
+                        level = selectedLevelFilter ?: MathLevel.AM4.code,
+                        term = selectedTermFilter ?: AcademicTerm.T1.code,
+                        durationLabel = "1 ساعة",
+                        exercises = listOf(
+                            ExerciseItem(
+                                title = "التمرين الأول",
+                                points = 6L,
+                                statement = "",
+                                solution = ""
+                            )
                         )
                     )
-                )
+                }
             },
             containerColor = MaterialTheme.colorScheme.secondary,
             contentColor = MaterialTheme.colorScheme.onSecondary,
@@ -669,9 +968,33 @@ fun AssessmentsScreen(
         ) {
             Icon(
                 imageVector = Icons.Rounded.Add,
-                contentDescription = stringResource(R.string.cd_add_exam)
+                contentDescription = if (sectionTab == 4) "إضافة تمرين مخصص" else stringResource(R.string.cd_add_exam)
             )
         }
+    }
+
+    if (showGeneratorSheet) {
+        AssessmentGeneratorSheet(
+            customExercises = customExercises,
+            onDismiss = { showGeneratorSheet = false },
+            onGenerated = { doc ->
+                showGeneratorSheet = false
+                editingDoc = doc
+            },
+            onOpenAiGenerator = onOpenAiGenerator
+        )
+    }
+
+    editingCustomExercise?.let { target ->
+        CustomExerciseEditorSheet(
+            initialExercise = target,
+            onDismiss = { editingCustomExercise = null },
+            onSave = { saved ->
+                onSaveCustomExercise(saved) {
+                    editingCustomExercise = null
+                }
+            }
+        )
     }
 }
 
@@ -682,8 +1005,10 @@ private fun AssessmentCard(
     onEdit: () -> Unit,
     onExportStudentPdf: () -> Unit,
     onExportSolutionPdf: () -> Unit,
+    onDuplicate: () -> Unit = {},
     onDelete: () -> Unit
 ) {
+    val correction = doc.correctionStatus()
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -721,6 +1046,23 @@ private fun AssessmentCard(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = when (correction) {
+                            AssessmentCorrectionStatus.FULL -> MaterialTheme.colorScheme.tertiaryContainer
+                            else -> MaterialTheme.colorScheme.surfaceVariant
+                        }
+                    ) {
+                        Text(
+                            text = correction.arabicLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = when (correction) {
+                                AssessmentCorrectionStatus.FULL -> MaterialTheme.colorScheme.onTertiaryContainer
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                        )
+                    }
                 }
                 Text(
                     text = "${doc.totalPoints} نقطة • ${doc.durationLabel}",
@@ -737,7 +1079,7 @@ private fun AssessmentCard(
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "${AcademicTerm.fromCode(doc.term).arabicLabel} • ${doc.exercises.size} تمارين مدمجة مع الحل",
+                text = "${AcademicTerm.fromCode(doc.term).arabicLabel} • ${doc.exercises.size} تمارين",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -751,12 +1093,15 @@ private fun AssessmentCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     IconButton(onClick = onPreview) {
                         Icon(Icons.Rounded.Visibility, contentDescription = stringResource(R.string.action_preview))
                     }
                     IconButton(onClick = onEdit) {
                         Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.action_edit))
+                    }
+                    IconButton(onClick = onDuplicate) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = "نسخ الموضوع")
                     }
                     IconButton(onClick = onDelete) {
                         Icon(
@@ -795,8 +1140,10 @@ private fun AssessmentCard(
 @Composable
 private fun AssessmentEditorScreen(
     initialDoc: AssessmentDoc,
+    customExercises: List<CustomExercise> = emptyList(),
     onBack: () -> Unit,
-    onSave: (AssessmentDoc) -> Unit
+    onSave: (AssessmentDoc) -> Unit,
+    onSaveToCustomBank: (ExerciseItem, String, String) -> Unit = { _, _, _ -> }
 ) {
     BackHandler(onBack = onBack)
 
@@ -1080,6 +1427,19 @@ private fun AssessmentEditorScreen(
                                     }
                                 }
                         )
+                        if (ex.statement.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = { onSaveToCustomBank(ex, level, term) },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                            ) {
+                                Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("حفظ هذا التمرين في بنك تماريني (${MathLevel.fromCode(level).shortLabel})", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
                     }
                 }
             }
@@ -1108,8 +1468,10 @@ private fun AssessmentEditorScreen(
     }
 
     if (showBankSheet) {
+        var bankSourceTab by remember { mutableIntStateOf(if (customExercises.any { it.level == level }) 0 else 1) }
         ModalBottomSheet(onDismissRequest = { showBankSheet = false }) {
-            val matching = AlgerianCurriculumCatalog.exerciseBank.filter { it.level.code == level }
+            val matchingCustom = customExercises.filter { it.level == level }
+            val matchingBuiltIn = AlgerianCurriculumCatalog.exerciseBank.filter { it.level.code == level }
                 .ifEmpty { AlgerianCurriculumCatalog.exerciseBank }
 
             Column(
@@ -1119,9 +1481,25 @@ private fun AssessmentEditorScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "بنك التمارين الجاهزة (${MathLevel.fromCode(level).shortLabel})",
+                    text = "بنك التمارين (${MathLevel.fromCode(level).shortLabel})",
                     style = MaterialTheme.typography.titleLarge
                 )
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    SegmentedButton(
+                        selected = bankSourceTab == 0,
+                        onClick = { bankSourceTab = 0 },
+                        shape = SegmentedButtonDefaults.itemShape(0, 2)
+                    ) {
+                        Text("تماريني (${matchingCustom.size})")
+                    }
+                    SegmentedButton(
+                        selected = bankSourceTab == 1,
+                        onClick = { bankSourceTab = 1 },
+                        shape = SegmentedButtonDefaults.itemShape(1, 2)
+                    ) {
+                        Text("بنك المنهاج (${matchingBuiltIn.size})")
+                    }
+                }
                 Text(
                     text = "انقر على أي تمرين لإدراجه مع حله النموذجي وسلّم التنقيط",
                     style = MaterialTheme.typography.bodySmall,
@@ -1131,45 +1509,102 @@ private fun AssessmentEditorScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 28.dp)
                 ) {
-                    items(matching, key = { it.id }) { bankEntry ->
-                        Card(
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    if (exercises.size == 1 && exercises[0].statement.isBlank()) {
-                                        exercises[0] = bankEntry.item
-                                    } else if (exercises.size < 12) {
-                                        exercises.add(bankEntry.item)
-                                    }
-                                    showBankSheet = false
-                                }
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = bankEntry.topic,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Text(
-                                        text = "${bankEntry.item.points} ن",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                Spacer(Modifier.height(4.dp))
+                    if (bankSourceTab == 0) {
+                        if (matchingCustom.isEmpty()) {
+                            item {
                                 Text(
-                                    text = bankEntry.item.statement,
+                                    text = "لا توجد تمارين مخصصة محفوظة لهذا المستوى بعد. يمكنك حفظ أي تمرين من المحرر أو إضافته من تبويب «تماريني».",
                                     style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 18.dp)
                                 )
+                            }
+                        } else {
+                            items(matchingCustom, key = { it.id }) { ce ->
+                                val item = ce.toExerciseItem()
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            if (exercises.size == 1 && exercises[0].statement.isBlank()) {
+                                                exercises[0] = item
+                                            } else if (exercises.size < 12) {
+                                                exercises.add(item)
+                                            }
+                                            showBankSheet = false
+                                        }
+                                ) {
+                                    Column(modifier = Modifier.padding(14.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = ce.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                text = "${ce.points} ن",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = ce.statement,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        items(matchingBuiltIn, key = { it.id }) { bankEntry ->
+                            Card(
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        if (exercises.size == 1 && exercises[0].statement.isBlank()) {
+                                            exercises[0] = bankEntry.item
+                                        } else if (exercises.size < 12) {
+                                            exercises.add(bankEntry.item)
+                                        }
+                                        showBankSheet = false
+                                    }
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = bankEntry.topic,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = "${bankEntry.item.points} ن",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = bankEntry.item.statement,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
@@ -1187,6 +1622,7 @@ private fun AssessmentPreviewScreen(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onExportPdf: (Boolean) -> Unit,
+    onPrintPdf: (Boolean) -> Unit = {},
     onExportWord: (Boolean) -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -1205,6 +1641,9 @@ private fun AssessmentPreviewScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { onPrintPdf(showSolutions) }, modifier = Modifier.testTag("print_exam_button")) {
+                        Icon(Icons.Rounded.Print, contentDescription = "طباعة الموضوع")
+                    }
                     IconButton(onClick = onEdit) {
                         Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.action_edit))
                     }
@@ -1383,7 +1822,7 @@ private fun AssessmentPreviewScreen(
                             val figures = remember(ex.statement) { GeometryFigureParser.extractFigures(ex.statement) }
                             val cleanStatement = remember(ex.statement) { GeometryFigureParser.stripFigureTokens(ex.statement) }
                             if (cleanStatement.isNotBlank()) {
-                                Text(
+                                MathText(
                                     text = cleanStatement,
                                     style = MaterialTheme.typography.bodyMedium
                                 )
@@ -1409,7 +1848,7 @@ private fun AssessmentPreviewScreen(
                                             color = MaterialTheme.colorScheme.primary
                                         )
                                         Spacer(Modifier.height(4.dp))
-                                        Text(
+                                        MathText(
                                             text = ex.solution,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onPrimaryContainer
