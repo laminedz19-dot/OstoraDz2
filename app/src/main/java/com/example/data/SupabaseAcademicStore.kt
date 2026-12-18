@@ -29,13 +29,13 @@ class SupabaseRestTransport(
     private val headers: () -> Map<String, String>,
     private val client: OkHttpClient = OkHttpClient()
 ) {
-    suspend fun request(method: String, resource: String, body: String?): String =
+    suspend fun request(method: String, resource: String, body: String?, representation: Boolean = false): String =
         withContext(Dispatchers.IO) {
             val builder = Request.Builder().url(restUrl.trimEnd('/') + "/" + resource)
                 .header("Accept", "application/json")
             headers().forEach { (name, value) -> builder.header(name, value) }
             val payload = body?.toRequestBody("application/json".toMediaType())
-            if (body != null) builder.header("Prefer", "return=minimal")
+            if (body != null) builder.header("Prefer", if (representation) "return=representation" else "return=minimal")
             client.newCall(builder.method(method, payload).build()).execute().use { response ->
                 check(response.isSuccessful) { "Supabase request failed (${response.code})" }
                 response.body?.string().orEmpty()
@@ -47,7 +47,7 @@ private fun timestampFormat() = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
     timeZone = TimeZone.getTimeZone("UTC")
 }
 
-private class AcademicTimestampAdapter {
+internal class AcademicTimestampAdapter {
     @ToJson fun encode(value: Timestamp): String = timestampFormat().format(value.toDate())
     @FromJson fun decode(value: String): Timestamp {
         // PostgreSQL may return microseconds. The existing Android models use millisecond dates.
