@@ -20,12 +20,14 @@ import kotlinx.coroutines.tasks.await
 
 class OstoraRepository(
     private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val auth: FirebaseAuth = Firebase.auth,
+    private val academicStore: SupabaseAcademicStore? = null
 ) {
-    constructor(context: Context) : this(
+    constructor(context: Context, academicStore: SupabaseAcademicStore? = null) : this(
         FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        ),
+        academicStore = academicStore
     )
 
     companion object {
@@ -767,6 +769,10 @@ class OstoraRepository(
     fun observeLessonNotes(userId: String): Flow<List<LessonNote>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Session UID mismatch" }
+        academicStore?.let { store ->
+            emitAll(store.observe(uid, "lesson_notes", LessonNote::class.java).map { it.sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L } })
+            return@flow
+        }
         val path = "users/$uid/lesson_notes"
         emitAll(
             userDocRef(uid).collection("lesson_notes")
@@ -810,6 +816,59 @@ class OstoraRepository(
             val isUpdate = note.id.isNotBlank()
             val docRef = if (isUpdate) col.document(note.id) else col.document()
             path = docRef.path
+
+            academicStore?.let { store ->
+                val fields = if (isUpdate) mapOf(
+                        "level" to validLevel,
+                        "term" to validTerm,
+                        "domain" to cleanDomain,
+                        "sequenceTitle" to cleanSequence,
+                        "resourceTitle" to cleanResource,
+                        "noteNumber" to note.noteNumber.trim().take(24),
+                        "templateStyle" to validStyle,
+                        "durationMinutes" to validDuration,
+                        "targetCompetency" to note.targetCompetency.trim().take(500),
+                        "warmUpStage" to note.warmUpStage.trim().take(2000),
+                        "warmUpEval" to note.warmUpEval.trim().take(1200),
+                        "discoveryStage" to note.discoveryStage.trim().take(4000),
+                        "discoveryEval" to note.discoveryEval.trim().take(1500),
+                        "summaryStage" to note.summaryStage.trim().take(4000),
+                        "summaryEval" to note.summaryEval.trim().take(1500),
+                        "applicationStage" to note.applicationStage.trim().take(4000),
+                        "applicationEval" to note.applicationEval.trim().take(1500),
+                        "expectedDifficulties" to note.expectedDifficulties.trim().take(2000),
+                        "teachingTools" to note.teachingTools.trim().take(1000),
+                        "pedagogicalNotes" to note.pedagogicalNotes.trim().take(1500),
+                        "updatedAt" to null
+                    ) else mapOf(
+                        "userId" to uid,
+                        "level" to validLevel,
+                        "term" to validTerm,
+                        "domain" to cleanDomain,
+                        "sequenceTitle" to cleanSequence,
+                        "resourceTitle" to cleanResource,
+                        "noteNumber" to note.noteNumber.trim().take(24),
+                        "templateStyle" to validStyle,
+                        "durationMinutes" to validDuration,
+                        "targetCompetency" to note.targetCompetency.trim().take(500),
+                        "warmUpStage" to note.warmUpStage.trim().take(2000),
+                        "warmUpEval" to note.warmUpEval.trim().take(1200),
+                        "discoveryStage" to note.discoveryStage.trim().take(4000),
+                        "discoveryEval" to note.discoveryEval.trim().take(1500),
+                        "summaryStage" to note.summaryStage.trim().take(4000),
+                        "summaryEval" to note.summaryEval.trim().take(1500),
+                        "applicationStage" to note.applicationStage.trim().take(4000),
+                        "applicationEval" to note.applicationEval.trim().take(1500),
+                        "expectedDifficulties" to note.expectedDifficulties.trim().take(2000),
+                        "teachingTools" to note.teachingTools.trim().take(1000),
+                        "pedagogicalNotes" to note.pedagogicalNotes.trim().take(1500),
+                        "createdAt" to null,
+                        "updatedAt" to null
+                    )
+                store.save(uid, "lesson_notes", docRef.id,
+                    fields.filterKeys { it != "createdAt" && it != "updatedAt" }, isUpdate)
+                return Result.success(docRef.id)
+            }
 
             if (isUpdate) {
                 docRef.update(
@@ -882,6 +941,10 @@ class OstoraRepository(
             require(noteId.isNotBlank()) { "معرف المذكرة غير صالح" }
             val docRef = userDocRef(uid).collection("lesson_notes").document(noteId)
             path = docRef.path
+            academicStore?.let { store ->
+                store.delete(uid, "lesson_notes", noteId)
+                return Result.success(Unit)
+            }
             docRef.delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -897,6 +960,10 @@ class OstoraRepository(
     fun observeAssessments(userId: String): Flow<List<AssessmentDoc>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Session UID mismatch" }
+        academicStore?.let { store ->
+            emitAll(store.observe(uid, "assessments", AssessmentDoc::class.java).map { it.sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L } })
+            return@flow
+        }
         val path = "users/$uid/assessments"
         emitAll(
             userDocRef(uid).collection("assessments")
@@ -944,6 +1011,33 @@ class OstoraRepository(
             val docRef = if (isUpdate) col.document(assessment.id) else col.document()
             path = docRef.path
 
+            academicStore?.let { store ->
+                val fields = if (isUpdate) mapOf(
+                        "title" to cleanTitle,
+                        "docType" to validType,
+                        "level" to validLevel,
+                        "term" to validTerm,
+                        "durationLabel" to cleanDuration,
+                        "totalPoints" to computedPoints,
+                        "exercises" to exerciseMaps,
+                        "updatedAt" to null
+                    ) else mapOf(
+                        "userId" to uid,
+                        "title" to cleanTitle,
+                        "docType" to validType,
+                        "level" to validLevel,
+                        "term" to validTerm,
+                        "durationLabel" to cleanDuration,
+                        "totalPoints" to computedPoints,
+                        "exercises" to exerciseMaps,
+                        "createdAt" to null,
+                        "updatedAt" to null
+                    )
+                store.save(uid, "assessments", docRef.id,
+                    fields.filterKeys { it != "createdAt" && it != "updatedAt" }, isUpdate)
+                return Result.success(docRef.id)
+            }
+
             if (isUpdate) {
                 docRef.update(
                     mapOf(
@@ -989,6 +1083,10 @@ class OstoraRepository(
             require(assessmentId.isNotBlank()) { "معرف الموضوع غير صالح" }
             val docRef = userDocRef(uid).collection("assessments").document(assessmentId)
             path = docRef.path
+            academicStore?.let { store ->
+                store.delete(uid, "assessments", assessmentId)
+                return Result.success(Unit)
+            }
             docRef.delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1004,6 +1102,10 @@ class OstoraRepository(
     fun observeCustomExercises(userId: String): Flow<List<CustomExercise>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Session UID mismatch" }
+        academicStore?.let { store ->
+            emitAll(store.observe(uid, "custom_exercises", CustomExercise::class.java).map { it.sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L } })
+            return@flow
+        }
         val path = "users/$uid/custom_exercises"
         emitAll(
             userDocRef(uid).collection("custom_exercises")
@@ -1048,6 +1150,35 @@ class OstoraRepository(
             val isUpdate = exercise.id.isNotBlank()
             val docRef = if (isUpdate) col.document(exercise.id) else col.document()
             path = docRef.path
+
+            academicStore?.let { store ->
+                val fields = if (isUpdate) mapOf(
+                        "level" to validLevel,
+                        "term" to validTerm,
+                        "domain" to cleanDomain,
+                        "difficulty" to validDifficulty,
+                        "title" to cleanTitle,
+                        "points" to validPoints,
+                        "statement" to cleanStatement,
+                        "solution" to cleanSolution,
+                        "updatedAt" to null
+                    ) else mapOf(
+                        "userId" to uid,
+                        "level" to validLevel,
+                        "term" to validTerm,
+                        "domain" to cleanDomain,
+                        "difficulty" to validDifficulty,
+                        "title" to cleanTitle,
+                        "points" to validPoints,
+                        "statement" to cleanStatement,
+                        "solution" to cleanSolution,
+                        "createdAt" to null,
+                        "updatedAt" to null
+                    )
+                store.save(uid, "custom_exercises", docRef.id,
+                    fields.filterKeys { it != "createdAt" && it != "updatedAt" }, isUpdate)
+                return Result.success(docRef.id)
+            }
 
             if (isUpdate) {
                 docRef.update(
@@ -1096,6 +1227,10 @@ class OstoraRepository(
             require(exerciseId.isNotBlank()) { "معرف التمرين غير صالح" }
             val docRef = userDocRef(uid).collection("custom_exercises").document(exerciseId)
             path = docRef.path
+            academicStore?.let { store ->
+                store.delete(uid, "custom_exercises", exerciseId)
+                return Result.success(Unit)
+            }
             docRef.delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1111,6 +1246,10 @@ class OstoraRepository(
     fun observePedagogicalLogs(userId: String): Flow<List<PedagogicalLog>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Session UID mismatch" }
+        academicStore?.let { store ->
+            emitAll(store.observe(uid, "pedagogical_logs", PedagogicalLog::class.java).map { it.sortedByDescending { it.sessionDate } })
+            return@flow
+        }
         val path = "users/$uid/pedagogical_logs"
         emitAll(
             userDocRef(uid).collection("pedagogical_logs")
@@ -1153,6 +1292,33 @@ class OstoraRepository(
             val isUpdate = log.id.isNotBlank()
             val docRef = if (isUpdate) col.document(log.id) else col.document()
             path = docRef.path
+
+            academicStore?.let { store ->
+                val fields = if (isUpdate) mapOf(
+                        "classGroup" to cleanClass,
+                        "level" to validLevel,
+                        "sessionDate" to cleanDate,
+                        "activityType" to validActivity,
+                        "lessonTitle" to cleanTitle,
+                        "homeworkNote" to log.homeworkNote.trim().take(500),
+                        "observation" to log.observation.trim().take(1000),
+                        "updatedAt" to null
+                    ) else mapOf(
+                        "userId" to uid,
+                        "classGroup" to cleanClass,
+                        "level" to validLevel,
+                        "sessionDate" to cleanDate,
+                        "activityType" to validActivity,
+                        "lessonTitle" to cleanTitle,
+                        "homeworkNote" to log.homeworkNote.trim().take(500),
+                        "observation" to log.observation.trim().take(1000),
+                        "createdAt" to null,
+                        "updatedAt" to null
+                    )
+                store.save(uid, "pedagogical_logs", docRef.id,
+                    fields.filterKeys { it != "createdAt" && it != "updatedAt" }, isUpdate)
+                return Result.success(docRef.id)
+            }
 
             if (isUpdate) {
                 docRef.update(
@@ -1199,6 +1365,10 @@ class OstoraRepository(
             require(logId.isNotBlank()) { "معرف الحصة غير صالح" }
             val docRef = userDocRef(uid).collection("pedagogical_logs").document(logId)
             path = docRef.path
+            academicStore?.let { store ->
+                store.delete(uid, "pedagogical_logs", logId)
+                return Result.success(Unit)
+            }
             docRef.delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1214,6 +1384,10 @@ class OstoraRepository(
     fun observeStudentGrades(userId: String): Flow<List<StudentGrade>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Session UID mismatch" }
+        academicStore?.let { store ->
+            emitAll(store.observe(uid, "student_grades", StudentGrade::class.java).map { it.sortedWith(compareBy<StudentGrade> { it.classGroup }.thenBy { it.studentName }) })
+            return@flow
+        }
         val path = "users/$uid/student_grades"
         emitAll(
             userDocRef(uid).collection("student_grades")
@@ -1258,6 +1432,35 @@ class OstoraRepository(
             val isUpdate = grade.id.isNotBlank()
             val docRef = if (isUpdate) col.document(grade.id) else col.document()
             path = docRef.path
+
+            academicStore?.let { store ->
+                val fields = if (isUpdate) mapOf(
+                        "classGroup" to cleanClass,
+                        "level" to validLevel,
+                        "term" to validTerm,
+                        "studentName" to cleanName,
+                        "continuousEval" to safeCont,
+                        "testScore" to safeTest,
+                        "examScore" to safeExam,
+                        "observation" to cleanObs,
+                        "updatedAt" to null
+                    ) else mapOf(
+                        "userId" to uid,
+                        "classGroup" to cleanClass,
+                        "level" to validLevel,
+                        "term" to validTerm,
+                        "studentName" to cleanName,
+                        "continuousEval" to safeCont,
+                        "testScore" to safeTest,
+                        "examScore" to safeExam,
+                        "observation" to cleanObs,
+                        "createdAt" to null,
+                        "updatedAt" to null
+                    )
+                store.save(uid, "student_grades", docRef.id,
+                    fields.filterKeys { it != "createdAt" && it != "updatedAt" }, isUpdate)
+                return Result.success(docRef.id)
+            }
 
             if (isUpdate) {
                 docRef.update(
@@ -1306,6 +1509,10 @@ class OstoraRepository(
             require(gradeId.isNotBlank()) { "معرف النقطة غير صالح" }
             val docRef = userDocRef(uid).collection("student_grades").document(gradeId)
             path = docRef.path
+            academicStore?.let { store ->
+                store.delete(uid, "student_grades", gradeId)
+                return Result.success(Unit)
+            }
             docRef.delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1321,6 +1528,10 @@ class OstoraRepository(
     fun observeTimetableSlots(userId: String): Flow<List<TimetableSlot>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Session UID mismatch" }
+        academicStore?.let { store ->
+            emitAll(store.observe(uid, "timetable_slots", TimetableSlot::class.java).map { it.sortedWith(compareBy<TimetableSlot> { it.dayOfWeek }.thenBy { it.startTime }) })
+            return@flow
+        }
         val path = "users/$uid/timetable_slots"
         emitAll(
             userDocRef(uid).collection("timetable_slots")
@@ -1365,6 +1576,35 @@ class OstoraRepository(
             val isUpdate = slot.id.isNotBlank()
             val docRef = if (isUpdate) col.document(slot.id) else col.document()
             path = docRef.path
+
+            academicStore?.let { store ->
+                val fields = if (isUpdate) mapOf(
+                        "dayOfWeek" to validDay,
+                        "startTime" to cleanStart,
+                        "endTime" to cleanEnd,
+                        "classGroup" to cleanClass,
+                        "level" to validLevel,
+                        "room" to cleanRoom,
+                        "linkedNoteId" to cleanNoteId,
+                        "linkedNoteTitle" to cleanNoteTitle,
+                        "updatedAt" to null
+                    ) else mapOf(
+                        "userId" to uid,
+                        "dayOfWeek" to validDay,
+                        "startTime" to cleanStart,
+                        "endTime" to cleanEnd,
+                        "classGroup" to cleanClass,
+                        "level" to validLevel,
+                        "room" to cleanRoom,
+                        "linkedNoteId" to cleanNoteId,
+                        "linkedNoteTitle" to cleanNoteTitle,
+                        "createdAt" to null,
+                        "updatedAt" to null
+                    )
+                store.save(uid, "timetable_slots", docRef.id,
+                    fields.filterKeys { it != "createdAt" && it != "updatedAt" }, isUpdate)
+                return Result.success(docRef.id)
+            }
 
             if (isUpdate) {
                 docRef.update(
@@ -1413,6 +1653,10 @@ class OstoraRepository(
             require(slotId.isNotBlank()) { "معرف الحصة غير صالح" }
             val docRef = userDocRef(uid).collection("timetable_slots").document(slotId)
             path = docRef.path
+            academicStore?.let { store ->
+                store.delete(uid, "timetable_slots", slotId)
+                return Result.success(Unit)
+            }
             docRef.delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1428,6 +1672,10 @@ class OstoraRepository(
     fun observeAttendanceRecords(userId: String): Flow<List<AttendanceRecord>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Session UID mismatch" }
+        academicStore?.let { store ->
+            emitAll(store.observe(uid, "attendance_records", AttendanceRecord::class.java).map { it.sortedWith(compareBy<AttendanceRecord> { it.classGroup }.thenBy { it.studentName }) })
+            return@flow
+        }
         val path = "users/$uid/attendance_records"
         emitAll(
             userDocRef(uid).collection("attendance_records")
@@ -1474,6 +1722,39 @@ class OstoraRepository(
             val isUpdate = record.id.isNotBlank()
             val docRef = if (isUpdate) col.document(record.id) else col.document()
             path = docRef.path
+
+            academicStore?.let { store ->
+                val fields = if (isUpdate) mapOf(
+                        "classGroup" to cleanClass,
+                        "level" to validLevel,
+                        "term" to validTerm,
+                        "studentName" to cleanName,
+                        "absencesCount" to safeAbs,
+                        "latesCount" to safeLates,
+                        "participationPoints" to safePart,
+                        "behaviorScore" to safeBeh,
+                        "lastSessionDate" to cleanDate,
+                        "note" to cleanNote,
+                        "updatedAt" to null
+                    ) else mapOf(
+                        "userId" to uid,
+                        "classGroup" to cleanClass,
+                        "level" to validLevel,
+                        "term" to validTerm,
+                        "studentName" to cleanName,
+                        "absencesCount" to safeAbs,
+                        "latesCount" to safeLates,
+                        "participationPoints" to safePart,
+                        "behaviorScore" to safeBeh,
+                        "lastSessionDate" to cleanDate,
+                        "note" to cleanNote,
+                        "createdAt" to null,
+                        "updatedAt" to null
+                    )
+                store.save(uid, "attendance_records", docRef.id,
+                    fields.filterKeys { it != "createdAt" && it != "updatedAt" }, isUpdate)
+                return Result.success(docRef.id)
+            }
 
             if (isUpdate) {
                 docRef.update(
@@ -1526,6 +1807,10 @@ class OstoraRepository(
             require(recordId.isNotBlank()) { "معرف السجل غير صالح" }
             val docRef = userDocRef(uid).collection("attendance_records").document(recordId)
             path = docRef.path
+            academicStore?.let { store ->
+                store.delete(uid, "attendance_records", recordId)
+                return Result.success(Unit)
+            }
             docRef.delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1540,6 +1825,15 @@ class OstoraRepository(
         val path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/student_grades"
         return try {
             val uid = requireUserId()
+            if (academicStore != null) {
+                var count = 0
+                grades.filter { it.studentName.isNotBlank() }.forEach { grade ->
+                    saveStudentGrade(grade.copy(classGroup = grade.classGroup.trim().ifBlank { "4م1" }))
+                        .getOrThrow()
+                    count++
+                }
+                return Result.success(count)
+            }
             val col = userDocRef(uid).collection("student_grades")
             var saved = 0
             grades.chunked(40).forEach { chunk ->
