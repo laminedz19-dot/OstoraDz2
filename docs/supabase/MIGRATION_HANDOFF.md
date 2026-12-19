@@ -1,13 +1,11 @@
 # Supabase Migration Status & Deployment Guide
 
-> **Status:** Android application code migration to Supabase is complete (all Firebase runtime SDK dependencies and plugins have been removed from `app/build.gradle.kts`, `build.gradle.kts`, and `gradle/libs.versions.toml`).
-> **Backend deployment pending:** SQL migrations and the `gemini-proxy` Edge Function in `supabase/` are prepared for review and have **not** been deployed to a live Supabase project yet.
+> **Status:** Android application code migration to Supabase is complete (all Firebase runtime SDK dependencies and plugins have been removed from `app/build.gradle.kts`, `build.gradle.kts`, and `gradle/libs.versions.toml`), and the backend schema + `gemini-proxy` Edge Function are deployed on `ecmvmheglmluqvqygsax`.
 
 ## 1. Migrated Application Subsystems
 
-1. **Authentication (`AuthManager.kt`, `MainActivity.kt`, `SupabaseClientProvider.kt`):**
-   - Replaced `Firebase.auth` with `io.github.jan-tennert.supabase:auth-kt` (`SupabaseClientProvider.getOrNull()?.auth`).
-   - Google Sign-In uses Android Credential Manager with a freshly generated SHA-256 `nonce` (`generateNoncePair()`) passed to Google Sign-In and verified via `supabase.auth.signInWith(IDToken)` (`skip_nonce_check = false` in `supabase/config.toml`).
+1. **Authentication (`AuthManager.kt`, `AuthScreen.kt`, `MainActivity.kt`, `SupabaseClientProvider.kt`):**
+   - Replaced `Firebase.auth` and Google Credential Manager (`GOOGLE_WEB_CLIENT_ID`) with `io.github.jan-tennert.supabase:auth-kt` Email & Password authentication (`signInWith(Email)`, `signUpWith(Email)`, `resetPasswordForEmail`).
    - `MainActivity` observes `supabase.auth.sessionStatus` (`Initializing`, `Authenticated`, `NotAuthenticated`).
 2. **Educational Records (`EducationRecordsRepository.kt`, `SupabaseEducationRecords.kt`, `EducationRecordRow.kt`, `EducationRecordJson.kt`, `EducationRecordValidator.kt`):**
    - All seven types (`LessonNote`, `CustomExercise`, `AssessmentDoc`, `PedagogicalLog`, `StudentGrade` + batch import, `TimetableSlot`, `AttendanceRecord`) read/write `public.education_records` via `postgrest-kt`.
@@ -27,10 +25,10 @@
 2. **Deploy Edge Function & Secrets:**
    - Set `GEMINI_API_KEY` and `AI_DAILY_LIMIT`: `npx supabase secrets set GEMINI_API_KEY=... AI_DAILY_LIMIT=60`
    - Deploy function: `npx supabase functions deploy gemini-proxy`
-3. **Configure Google Provider in Supabase Auth:**
-   - Enable Google in Supabase Dashboard (**Authentication → Providers → Google**) with your Web OAuth Client ID and Client Secret, keeping **Skip nonce check disabled**.
+3. **Ensure Email Auth is Enabled in Supabase:**
+   - Keep **Email** enabled under **Authentication → Providers → Email** in Supabase Dashboard (`GOOGLE_WEB_CLIENT_ID` is no longer used).
 4. **Configure App & CI Secrets:**
-   - Set `GOOGLE_WEB_CLIENT_ID`, `SUPABASE_URL`, and `SUPABASE_ANON_KEY` (publishable/anon key only — never `service_role` or `sb_secret_*`) in local `.env` and GitHub Actions Secrets (`.github/workflows/android-ci.yml`).
+   - Set `SUPABASE_URL` and `SUPABASE_ANON_KEY` (publishable/anon key only — never `service_role` or `sb_secret_*`) in local `.env` and GitHub Actions Secrets (`.github/workflows/android-ci.yml`).
 5. **Legacy Repo Artifacts:**
    - `firebase-blueprint.json`, `firebase.json`, `firestore.rules`, `firestore.test.js`, `OstoraDz2-supabase-backend.patch`, and `docs/supabase/education_records.draft.sql` remain in the repo for reference/review and can be archived once the Supabase project is live.
    - `gradlew.bat` is not present in the repository root (only POSIX `gradlew` is committed).

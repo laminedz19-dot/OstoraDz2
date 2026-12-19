@@ -64,9 +64,13 @@ jobs:
 
       - name: Prepare .env file
         env:
-          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
-          printf 'GOOGLE_WEB_CLIENT_ID=%s\n' "${GOOGLE_WEB_CLIENT_ID:-}" > .env
+          {
+            printf 'SUPABASE_URL=%s\n' "${SUPABASE_URL:-not-configured}"
+            printf 'SUPABASE_ANON_KEY=%s\n' "${SUPABASE_ANON_KEY:-not-configured}"
+          } > .env
 
       - name: Grant execute permission for gradlew
         run: chmod +x ./gradlew

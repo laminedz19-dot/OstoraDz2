@@ -52,18 +52,13 @@ jobs:
 
       - name: Prepare .env file
         env:
-          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
-          if [ -z "${GOOGLE_WEB_CLIENT_ID:-}" ]; then
-            echo "::warning::GOOGLE_WEB_CLIENT_ID is unset; Google sign-in will be unavailable."
-          fi
           if [ -z "${SUPABASE_URL:-}" ] || [ -z "${SUPABASE_ANON_KEY:-}" ]; then
-            echo "::warning::SUPABASE_URL or SUPABASE_ANON_KEY is unset; Supabase education_records sync will be unavailable."
+            echo "::warning::SUPABASE_URL or SUPABASE_ANON_KEY is unset; Supabase sync and auth will be unavailable."
           fi
           {
-            printf 'GOOGLE_WEB_CLIENT_ID=%s\n' "${GOOGLE_WEB_CLIENT_ID:-not-configured}"
             printf 'SUPABASE_URL=%s\n' "${SUPABASE_URL:-not-configured}"
             printf 'SUPABASE_ANON_KEY=%s\n' "${SUPABASE_ANON_KEY:-not-configured}"
           } > .env

@@ -54,7 +54,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -246,7 +245,6 @@ private fun AuthenticatedOstoraShell(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val viewModel: OstoraViewModel = viewModel(
         key = "${currentUserId}_${userEmail.orEmpty()}",
@@ -649,7 +647,7 @@ private fun AuthenticatedOstoraShell(
                                     viewModel.saveProfileHeader(name, wilaya, school, year, levels)
                                 },
                                 onSignOut = {
-                                    AuthManager.signOut(context, credentialManager, scope)
+                                    AuthManager.signOut(scope)
                                 }
                             )
                         }

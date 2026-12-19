@@ -1,7 +1,7 @@
 # إعداد Supabase لـ OstoraDz2
 
 1. أنشئ مشروعاً جديداً في https://supabase.com وانسخ `Project URL` و`anon` / `publishable key` (لا تضع `service_role` أو `sb_secret_*` في التطبيق أبداً).
-2. في لوحة Supabase: **Authentication → Providers → Google**: فعّل Google وأدخل Web Client ID وClient Secret، واترك **Skip nonce check معطّلاً** (التحقق من nonce مفعّل في `AuthManager.kt`).
+2. في لوحة Supabase: **Authentication → Providers → Email**: تأكد من تفعيل **Email** (تسجيل الدخول وإنشاء الحساب بالبريد الإلكتروني وكلمة المرور مفعّلان في `AuthManager.kt` دون الحاجة إلى `GOOGLE_WEB_CLIENT_ID`).
 3. راجع ملف الترحيل الموحد [20261218000000_init.sql](migrations/20261218000000_init.sql) قبل نشره على قاعدة البيانات الفعلية:
    ```bash
    npx supabase login
@@ -15,7 +15,6 @@
    ```
 5. اختبر السياسات محلياً على PostgreSQL باستخدام `supabase/tests/mock_auth.sql` ثم `supabase/tests/rls_test.sql`.
 6. أضف القيم إلى `.env` (محلياً) وإلى أسرار GitHub Actions:
-   - `GOOGLE_WEB_CLIENT_ID`
    - `SUPABASE_URL`
    - `SUPABASE_ANON_KEY`
 7. حساب المشرف مضبوط في `public.is_admin()` وفي `OstoraRepository.ADMIN_EMAIL` على `laminedz.19@gmail.com` بشرط تأكيد البريد الإلكتروني.
