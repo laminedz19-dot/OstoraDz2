@@ -2,7 +2,7 @@
 -- Draft migration: review carefully before running against a live Supabase project.
 -- All subscription state is written ONLY by SECURITY DEFINER functions.
 
-create extension if not exists pgcrypto;
+create extension if not exists pgcrypto with schema extensions;
 
 -- ───────────────────────── helpers ─────────────────────────
 create or replace function public.is_admin() returns boolean
@@ -16,16 +16,16 @@ language sql stable security definer set search_path = public, auth as $$
 $$;
 
 create or replace function public.touch_updated_at() returns trigger
-language plpgsql as $$
+language plpgsql set search_path = public as $$
 begin new.updated_at := now(); return new; end $$;
 
 create or replace function public.plan_price(p_plan text) returns integer
-language sql immutable as $$
+language sql immutable set search_path = public as $$
   select case p_plan when 'TERM' then 1200 when 'ANNUAL' then 2500 when 'TENURE_PRO' then 3200 end;
 $$;
 
 create or replace function public.plan_days(p_plan text) returns integer
-language sql immutable as $$
+language sql immutable set search_path = public as $$
   select case p_plan when 'TERM' then 120 when 'ANNUAL' then 365 when 'TENURE_PRO' then 365 end;
 $$;
 
@@ -106,7 +106,7 @@ $$;
 -- ───────────────────────── unified educational records ─────────────────────────
 create table public.education_records (
   id         text primary key,
-  user_id    text not null default ((select auth.uid())::text),
+  user_id    text not null default (auth.uid()::text),
   kind       text not null check (kind in (
     'LessonNote', 'CustomExercise', 'AssessmentDoc', 'PedagogicalLog',
     'StudentGrade', 'TimetableSlot', 'AttendanceRecord'
@@ -140,7 +140,7 @@ grant update (kind, payload, updated_at) on public.education_records to authenti
 
 -- Server-side equivalent of EducationRecordValidator / legacy Firestore rules.
 create or replace function public.validate_education_record() returns trigger
-language plpgsql as $$
+language plpgsql set search_path = public as $$
 declare
   d jsonb := new.payload;
   levels constant text[] := array['1AM','2AM','3AM','4AM'];
