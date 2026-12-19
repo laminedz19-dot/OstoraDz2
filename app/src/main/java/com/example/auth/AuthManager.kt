@@ -10,20 +10,24 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.BuildConfig
+import com.example.data.SupabaseClientProvider
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.GoogleAuthProvider
-import com.google.firebase.auth.auth
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.providers.Google
+import io.github.jan.supabase.auth.providers.builtin.IDToken
+import io.github.jan.supabase.auth.user.UserInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import java.security.MessageDigest
+import java.security.SecureRandom
 
 object AuthManager {
     private const val TAG = "Auth"
@@ -54,10 +58,31 @@ object AuthManager {
     private fun googleClientIdOrNull(): String? = BuildConfig.GOOGLE_WEB_CLIENT_ID.trim()
         .takeIf { it.isNotEmpty() && it != UNCONFIGURED_GOOGLE_CLIENT_ID }
 
-    fun getConnectedAuthMethods(user: FirebaseUser): List<String> {
+    internal fun generateNoncePair(): Pair<String, String> {
+        val bytes = ByteArray(32)
+        SecureRandom().nextBytes(bytes)
+        val raw = bytes.joinToString("") { "%02x".format(it) }
+        val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
+        val hashed = digest.joinToString("") { "%02x".format(it) }
+        return raw to hashed
+    }
+
+    fun isEmailVerified(user: UserInfo?): Boolean {
+        if (user == null) return false
+        return user.emailConfirmedAt != null || user.confirmedAt != null
+    }
+
+    fun displayName(user: UserInfo?): String {
+        val meta = user?.userMetadata ?: return ""
+        val fullName = runCatching { meta["full_name"]?.jsonPrimitive?.contentOrNull }.getOrNull()
+        val name = runCatching { meta["name"]?.jsonPrimitive?.contentOrNull }.getOrNull()
+        return fullName?.takeIf { it.isNotBlank() } ?: name?.takeIf { it.isNotBlank() } ?: ""
+    }
+
+    fun getConnectedAuthMethods(user: UserInfo): List<String> {
         val methods = linkedSetOf<String>()
-        user.providerData.forEach { info ->
-            if (info.providerId == GoogleAuthProvider.PROVIDER_ID) {
+        user.identities.orEmpty().forEach { identity ->
+            if (identity.provider.equals("google", ignoreCase = true)) {
                 methods.add("حساب Google")
             }
         }
@@ -74,43 +99,49 @@ object AuthManager {
         onAuthSuccess: () -> Unit,
         onUnauthenticated: () -> Unit
     ) {
-        if (Firebase.auth.currentUser != null) {
-            markSignedIn(context)
-            onAuthSuccess()
-            return
-        }
-        if (wasExplicitlySignedOut(context)) {
+        val supabase = SupabaseClientProvider.getOrNull()
+        if (supabase == null) {
             onUnauthenticated()
             return
         }
-        val activity = context.findActivity()
-        if (activity == null) {
-            onUnauthenticated()
-            return
-        }
-        val clientId = googleClientIdOrNull()
-        if (clientId == null) {
-            onUnauthenticated()
-            return
-        }
-        val googleIdOption = GetGoogleIdOption.Builder()
-            .setFilterByAuthorizedAccounts(true)
-            .setServerClientId(clientId)
-            .setAutoSelectEnabled(true)
-            .build()
-        val request = GetCredentialRequest.Builder()
-            .addCredentialOption(googleIdOption)
-            .build()
-
         scope.launch {
             try {
+                supabase.auth.awaitInitialization()
+                if (supabase.auth.currentUserOrNull() != null) {
+                    markSignedIn(context)
+                    onAuthSuccess()
+                    return@launch
+                }
+                if (wasExplicitlySignedOut(context)) {
+                    onUnauthenticated()
+                    return@launch
+                }
+                val activity = context.findActivity()
+                val clientId = googleClientIdOrNull()
+                if (activity == null || clientId == null) {
+                    onUnauthenticated()
+                    return@launch
+                }
+                val (rawNonce, hashedNonce) = generateNoncePair()
+                val googleIdOption = GetGoogleIdOption.Builder()
+                    .setFilterByAuthorizedAccounts(true)
+                    .setServerClientId(clientId)
+                    .setAutoSelectEnabled(true)
+                    .setNonce(hashedNonce)
+                    .build()
+                val request = GetCredentialRequest.Builder()
+                    .addCredentialOption(googleIdOption)
+                    .build()
+
                 val result = credentialManager.getCredential(activity, request)
                 val cred = result.credential
                 if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                     val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                    Firebase.auth.signInWithCredential(
-                        GoogleAuthProvider.getCredential(token, null)
-                    ).await()
+                    supabase.auth.signInWith(IDToken) {
+                        idToken = token
+                        provider = Google
+                        nonce = rawNonce
+                    }
                     markSignedIn(context)
                     onAuthSuccess()
                 } else {
@@ -132,6 +163,11 @@ object AuthManager {
         onAuthError: (String) -> Unit,
         onAuthCancelled: () -> Unit = {}
     ) {
+        val supabase = SupabaseClientProvider.getOrNull()
+        if (supabase == null) {
+            onAuthError("إعدادات Supabase غير مكتملة (SUPABASE_URL / SUPABASE_ANON_KEY).")
+            return
+        }
         val clientId = googleClientIdOrNull()
         if (clientId == null) {
             onAuthError("إعدادات تسجيل الدخول بحساب Google غير مكتملة.")
@@ -143,7 +179,10 @@ object AuthManager {
             return
         }
 
-        val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+        val (rawNonce, hashedNonce) = generateNoncePair()
+        val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId)
+            .setNonce(hashedNonce)
+            .build()
         val request = GetCredentialRequest.Builder()
             .addCredentialOption(signInOption)
             .build()
@@ -154,9 +193,11 @@ object AuthManager {
                 val cred = result.credential
                 if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                     val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                    Firebase.auth.signInWithCredential(
-                        GoogleAuthProvider.getCredential(token, null)
-                    ).await()
+                    supabase.auth.signInWith(IDToken) {
+                        idToken = token
+                        provider = Google
+                        nonce = rawNonce
+                    }
                     markSignedIn(context)
                     onAuthSuccess()
                 } else {
@@ -168,7 +209,7 @@ object AuthManager {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Google Sign-In failed: ${e.javaClass.simpleName}")
+                Log.e(TAG, "Google Sign-In failed: ${e.javaClass.simpleName}", e)
                 onAuthError(e.localizedMessage ?: "تعذر تسجيل الدخول، يرجى المحاولة مجدداً.")
             }
         }
@@ -187,8 +228,12 @@ object AuthManager {
                     credentialManager.clearCredentialState(ClearCredentialStateRequest())
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed to clear credential state: ${e.message}")
+                }
+                try {
+                    SupabaseClientProvider.getOrNull()?.auth?.signOut()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Supabase signOut failed: ${e.message}")
                 } finally {
-                    Firebase.auth.signOut()
                     onSignOutComplete()
                 }
             }

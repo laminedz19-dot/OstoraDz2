@@ -1,10 +1,39 @@
 package com.example.data
 
 import androidx.annotation.Keep
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
-import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.ServerTimestamp
+import java.time.OffsetDateTime
+import java.util.Date
+
+/** Portable server timestamp replacing com.google.firebase.Timestamp across models and UI. */
+@Keep
+data class AppTimestamp(
+    val seconds: Long,
+    val nanoseconds: Int = 0
+) : Comparable<AppTimestamp> {
+    fun toDate(): Date = Date(seconds * 1000L + nanoseconds / 1_000_000L)
+
+    override fun compareTo(other: AppTimestamp): Int {
+        val secCmp = seconds.compareTo(other.seconds)
+        return if (secCmp != 0) secCmp else nanoseconds.compareTo(other.nanoseconds)
+    }
+
+    companion object {
+        fun fromIsoOrNull(raw: String?): AppTimestamp? {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isEmpty() || trimmed == "null") return null
+            return runCatching {
+                val instant = OffsetDateTime.parse(trimmed).toInstant()
+                AppTimestamp(instant.epochSecond, instant.nano)
+            }.getOrNull()
+        }
+
+        fun fromEpochMillis(millis: Long): AppTimestamp {
+            val secs = Math.floorDiv(millis, 1000L)
+            val nanos = (Math.floorMod(millis, 1000L) * 1_000_000L).toInt()
+            return AppTimestamp(secs, nanos)
+        }
+    }
+}
 
 enum class MathLevel(val code: String, val arabicLabel: String, val shortLabel: String) {
     AM1("1AM", "الأولى متوسط", "1 متوسط"),
@@ -170,9 +199,8 @@ enum class PaymentRequestStatus(val code: String, val arabicLabel: String) {
 }
 
 @Keep
-@IgnoreExtraProperties
 data class TeacherProfile(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val fullName: String = "",
     val wilaya: String = "الجزائر وسط",
@@ -184,11 +212,11 @@ data class TeacherProfile(
     val subscriptionStatus: String = SubscriptionStatus.TRIAL.code,
     val subscriptionPlan: String = SubscriptionPlan.NONE.code,
     val activatedCode: String = "",
-    val activatedAt: Timestamp? = null,
-    val expiresAt: Timestamp? = null,
-    @ServerTimestamp val trialStartedAt: Timestamp? = null,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val activatedAt: AppTimestamp? = null,
+    val expiresAt: AppTimestamp? = null,
+    val trialStartedAt: AppTimestamp? = null,
+    val createdAt: AppTimestamp? = null,
+    val updatedAt: AppTimestamp? = null
 ) {
     companion object {
         const val TRIAL_DAYS: Int = 3
@@ -241,9 +269,8 @@ data class TeacherProfile(
 }
 
 @Keep
-@IgnoreExtraProperties
 data class ActivationCode(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val code: String = "",
     val planId: String = SubscriptionPlan.ANNUAL.code,
     val durationDays: Long = 365L,
@@ -252,17 +279,16 @@ data class ActivationCode(
     val redeemedByUid: String = "",
     val redeemedByName: String = "",
     val redeemedByEmail: String = "",
-    val redeemedAt: Timestamp? = null,
+    val redeemedAt: AppTimestamp? = null,
     val note: String = "",
     val createdBy: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null,
+    val updatedAt: AppTimestamp? = null
 )
 
 @Keep
-@IgnoreExtraProperties
 data class SubscriptionRequest(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val teacherName: String = "",
     val teacherEmail: String = "",
@@ -275,25 +301,23 @@ data class SubscriptionRequest(
     val note: String = "",
     val status: String = PaymentRequestStatus.PENDING.code,
     val adminNote: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null,
+    val updatedAt: AppTimestamp? = null
 )
 
 @Keep
-@IgnoreExtraProperties
 data class PaymentConfig(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val accountHolder: String = "إدارة منصة OstoraDz",
     val ccpAccount: String = "سيتم إدراج رقم الحساب البريدي قريباً",
     val baridiMobRip: String = "سيتم إدراج رقم بريدي موب قريباً",
     val supportContact: String = "الدعم الفني — OstoraDz",
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val updatedAt: AppTimestamp? = null
 )
 
 @Keep
-@IgnoreExtraProperties
 data class LessonNote(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val level: String = MathLevel.AM4.code,
     val term: String = AcademicTerm.T1.code,
@@ -315,8 +339,8 @@ data class LessonNote(
     val expectedDifficulties: String = "",
     val teachingTools: String = "",
     val pedagogicalNotes: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null,
+    val updatedAt: AppTimestamp? = null
 ) {
     /** Official 4-stage Ministerial time distribution summing cleanly to durationMinutes. */
     fun ministerialStageDurationsMinutes(): List<Long> {
@@ -419,9 +443,8 @@ enum class AssessmentCorrectionStatus(val arabicLabel: String) {
 }
 
 @Keep
-@IgnoreExtraProperties
 data class CustomExercise(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val level: String = MathLevel.AM4.code,
     val term: String = AcademicTerm.T1.code,
@@ -431,8 +454,8 @@ data class CustomExercise(
     val points: Long = 4L,
     val statement: String = "",
     val solution: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null,
+    val updatedAt: AppTimestamp? = null
 ) {
     fun toExerciseItem(): ExerciseItem = ExerciseItem(
         title = title.trim().ifBlank { "تمرين مخصص" },
@@ -443,7 +466,6 @@ data class CustomExercise(
 }
 
 @Keep
-@IgnoreExtraProperties
 data class ExerciseItem(
     val title: String = "",
     val points: Long = 4L,
@@ -459,9 +481,8 @@ data class ExerciseItem(
 }
 
 @Keep
-@IgnoreExtraProperties
 data class AssessmentDoc(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val title: String = "",
     val docType: String = AssessmentType.TEST.code,
@@ -470,8 +491,8 @@ data class AssessmentDoc(
     val durationLabel: String = "1 ساعة",
     val totalPoints: Long = 20L,
     val exercises: List<ExerciseItem> = emptyList(),
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null,
+    val updatedAt: AppTimestamp? = null
 ) {
     fun correctionStatus(): AssessmentCorrectionStatus {
         if (exercises.isEmpty()) return AssessmentCorrectionStatus.NONE
@@ -485,9 +506,8 @@ data class AssessmentDoc(
 }
 
 @Keep
-@IgnoreExtraProperties
 data class PedagogicalLog(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val classGroup: String = "",
     val level: String = MathLevel.AM4.code,
@@ -496,8 +516,8 @@ data class PedagogicalLog(
     val lessonTitle: String = "",
     val homeworkNote: String = "",
     val observation: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null,
+    val updatedAt: AppTimestamp? = null
 )
 
 enum class SchoolDay(val index: Long, val arabicLabel: String, val shortLabel: String) {
@@ -523,9 +543,8 @@ enum class SchoolDay(val index: Long, val arabicLabel: String, val shortLabel: S
 }
 
 @Keep
-@IgnoreExtraProperties
 data class StudentGrade(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val classGroup: String = "4م1",
     val level: String = MathLevel.AM4.code,
@@ -535,8 +554,8 @@ data class StudentGrade(
     val testScore: Double = 0.0,
     val examScore: Double = 0.0,
     val observation: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null,
+    val updatedAt: AppTimestamp? = null
 ) {
     /** Official Algerian CEM term average: (التقويم المستمر + الفرض + الاختبار × 2) / 4 */
     fun computeTermAverage(): Double =
@@ -544,9 +563,8 @@ data class StudentGrade(
 }
 
 @Keep
-@IgnoreExtraProperties
 data class TimetableSlot(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val dayOfWeek: Long = SchoolDay.SUNDAY.index,
     val startTime: String = "08:00",
@@ -556,14 +574,13 @@ data class TimetableSlot(
     val room: String = "",
     val linkedNoteId: String = "",
     val linkedNoteTitle: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null,
+    val updatedAt: AppTimestamp? = null
 )
 
 @Keep
-@IgnoreExtraProperties
 data class AttendanceRecord(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val classGroup: String = "4م1",
     val level: String = MathLevel.AM4.code,
@@ -575,8 +592,8 @@ data class AttendanceRecord(
     val behaviorScore: Long = 16L,
     val lastSessionDate: String = "",
     val note: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: AppTimestamp? = null,
+    val updatedAt: AppTimestamp? = null
 ) {
     /** Computes continuous evaluation out of 20 rounded to nearest 0.5 */
     fun computeContinuousEvalScore(): Double {

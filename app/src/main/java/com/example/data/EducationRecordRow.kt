@@ -1,8 +1,6 @@
 package com.example.data
 
-import com.google.firebase.Timestamp
 import org.json.JSONObject
-import java.time.OffsetDateTime
 import java.util.UUID
 
 /** A row in the proposed education_records table. */
@@ -116,13 +114,6 @@ data class EducationRecordRow(
             payload = EducationRecordJson.encodeAttendanceRecord(value)
         )
 
-        internal fun parseTimestamp(raw: String?): Timestamp? {
-            val trimmed = raw?.trim().orEmpty()
-            if (trimmed.isEmpty() || trimmed == "null") return null
-            return runCatching {
-                val instant = OffsetDateTime.parse(trimmed).toInstant()
-                Timestamp(instant.epochSecond, instant.nano)
-            }.getOrNull()
-        }
+        internal fun parseTimestamp(raw: String?): AppTimestamp? = AppTimestamp.fromIsoOrNull(raw)
     }
 }

@@ -1,0 +1,10 @@
+project_id = "ostoradz"
+
+[auth.external.google]
+enabled = true
+client_id = "env(GOOGLE_WEB_CLIENT_ID)"
+secret = "env(GOOGLE_WEB_CLIENT_SECRET)"
+skip_nonce_check = false
+
+[functions.gemini-proxy]
+verify_jwt = true

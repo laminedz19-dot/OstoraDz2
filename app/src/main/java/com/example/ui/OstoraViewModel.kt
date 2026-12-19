@@ -29,7 +29,6 @@ import com.example.data.SubscriptionRequest
 import com.example.data.TeacherProfile
 import com.example.data.TimetableSlot
 import com.example.data.toLessonNote
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -83,13 +82,9 @@ class OstoraViewModel(
     val profileState: StateFlow<UiState<TeacherProfile?>> = repository.observeProfile(currentUserId)
         .map<TeacherProfile?, UiState<TeacherProfile?>> { UiState.Success(it) }
         .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val root = firestoreError ?: error
-            Log.w(TAG, "Error observing profile", root)
-            emit(UiState.Error(root.message ?: "تعذر تحميل ملف الأستاذ"))
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing profile", error)
+            emit(UiState.Error(error.message ?: "تعذر تحميل ملف الأستاذ"))
         }
         .stateIn(
             scope = viewModelScope,
@@ -98,7 +93,8 @@ class OstoraViewModel(
         )
 
     private fun <T> kotlinx.coroutines.flow.Flow<List<T>>.asEducationUiState(
-        fallbackError: String
+        fallbackError: String,
+        initialValue: UiState<List<T>> = UiState.Loading
     ): StateFlow<UiState<List<T>>> = map<List<T>, UiState<List<T>>> { UiState.Success(it) }
         .catch { error ->
             if (error is CancellationException) throw error
@@ -110,7 +106,7 @@ class OstoraViewModel(
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = UiState.Loading
+            initialValue = initialValue
         )
 
     val lessonNotesState: StateFlow<UiState<List<LessonNote>>> =
@@ -137,12 +133,8 @@ class OstoraViewModel(
     val paymentConfigState: StateFlow<UiState<PaymentConfig>> = repository.observePaymentConfig()
         .map<PaymentConfig, UiState<PaymentConfig>> { UiState.Success(it) }
         .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val root = firestoreError ?: error
-            Log.w(TAG, "Error observing payment config", root)
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing payment config", error)
             emit(UiState.Success(PaymentConfig()))
         }
         .stateIn(
@@ -152,41 +144,12 @@ class OstoraViewModel(
         )
 
     val mySubscriptionRequestsState: StateFlow<UiState<List<SubscriptionRequest>>> =
-        repository.observeMySubscriptionRequests(currentUserId)
-            .map<List<SubscriptionRequest>, UiState<List<SubscriptionRequest>>> { UiState.Success(it) }
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val root = firestoreError ?: error
-                Log.w(TAG, "Error observing user subscription requests", root)
-                emit(UiState.Error(root.message ?: "تعذر تحميل طلبات الاشتراك"))
-            }
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-                initialValue = UiState.Loading
-            )
+        repository.observeMySubscriptionRequests(currentUserId).asEducationUiState("تعذر تحميل طلبات الاشتراك")
 
     val adminSubscriptionRequestsState: StateFlow<UiState<List<SubscriptionRequest>>> =
         if (isAdmin) {
             repository.observeAllSubscriptionRequests()
-                .map<List<SubscriptionRequest>, UiState<List<SubscriptionRequest>>> { UiState.Success(it) }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val root = firestoreError ?: error
-                    Log.w(TAG, "Error observing admin subscription requests", root)
-                    emit(UiState.Error(root.message ?: "تعذر تحميل طلبات الاشتراكات"))
-                }
-                .stateIn(
-                    scope = viewModelScope,
-                    started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-                    initialValue = UiState.Success(emptyList())
-                )
+                .asEducationUiState("تعذر تحميل طلبات الاشتراكات", UiState.Success(emptyList()))
         } else {
             MutableStateFlow<UiState<List<SubscriptionRequest>>>(UiState.Success(emptyList())).asStateFlow()
         }
@@ -194,21 +157,7 @@ class OstoraViewModel(
     val adminActivationCodesState: StateFlow<UiState<List<ActivationCode>>> =
         if (isAdmin) {
             repository.observeActivationCodes()
-                .map<List<ActivationCode>, UiState<List<ActivationCode>>> { UiState.Success(it) }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val root = firestoreError ?: error
-                    Log.w(TAG, "Error observing activation codes", root)
-                    emit(UiState.Error(root.message ?: "تعذر تحميل رموز التفعيل"))
-                }
-                .stateIn(
-                    scope = viewModelScope,
-                    started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-                    initialValue = UiState.Success(emptyList())
-                )
+                .asEducationUiState("تعذر تحميل رموز التفعيل", UiState.Success(emptyList()))
         } else {
             MutableStateFlow<UiState<List<ActivationCode>>>(UiState.Success(emptyList())).asStateFlow()
         }

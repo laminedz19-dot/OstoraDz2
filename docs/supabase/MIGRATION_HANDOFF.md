@@ -1,50 +1,36 @@
-# Supabase Migration Status & Specialist Handoff
+# Supabase Migration Status & Deployment Guide
 
-> **Status:** Partial migration (educational records data layer only). The app **still depends on Firebase** for Authentication, Profiles/Subscriptions, and AI/App Check.
+> **Status:** Android application code migration to Supabase is complete (all Firebase runtime SDK dependencies and plugins have been removed from `app/build.gradle.kts`, `build.gradle.kts`, and `gradle/libs.versions.toml`).
+> **Backend deployment pending:** SQL migrations and the `gemini-proxy` Edge Function in `supabase/` are prepared for review and have **not** been deployed to a live Supabase project yet.
 
-## 1. What Was Migrated to Supabase (`education_records`)
+## 1. Migrated Application Subsystems
 
-All seven educational record types are routed through the Supabase data layer (`EducationRecordsRepository` + `SupabaseEducationRecords` + `EducationRecordRow` + `EducationRecordJson` + `EducationRecordValidator`):
+1. **Authentication (`AuthManager.kt`, `MainActivity.kt`, `SupabaseClientProvider.kt`):**
+   - Replaced `Firebase.auth` with `io.github.jan-tennert.supabase:auth-kt` (`SupabaseClientProvider.getOrNull()?.auth`).
+   - Google Sign-In uses Android Credential Manager with a freshly generated SHA-256 `nonce` (`generateNoncePair()`) passed to Google Sign-In and verified via `supabase.auth.signInWith(IDToken)` (`skip_nonce_check = false` in `supabase/config.toml`).
+   - `MainActivity` observes `supabase.auth.sessionStatus` (`Initializing`, `Authenticated`, `NotAuthenticated`).
+2. **Educational Records (`EducationRecordsRepository.kt`, `SupabaseEducationRecords.kt`, `EducationRecordRow.kt`, `EducationRecordJson.kt`, `EducationRecordValidator.kt`):**
+   - All seven types (`LessonNote`, `CustomExercise`, `AssessmentDoc`, `PedagogicalLog`, `StudentGrade` + batch import, `TimetableSlot`, `AttendanceRecord`) read/write `public.education_records` via `postgrest-kt`.
+   - Client-side validation, clamping, sorting, and reactive `StateFlow` updates are preserved.
+3. **Profiles, Subscriptions, Payments & Activation Codes (`OstoraRepository.kt`, `SupabaseAccountDataSource.kt`, `SupabaseAccountMapper.kt`, `Models.kt`):**
+   - Replaced `com.google.firebase.Timestamp` with `AppTimestamp`.
+   - Replaced Firestore profile/payment/code collections with Supabase `profiles`, `payment_config`, `subscription_requests`, `activation_codes`, and server-enforced `SECURITY DEFINER` RPCs (`submit_subscription_payment`, `review_subscription_request`, `redeem_activation_code`, `create_activation_codes`, `admin_update_teacher_subscription`).
+4. **Pedagogical AI (`PedagogicalAiService.kt`):**
+   - Replaced `firebase-ai` and `firebase-appcheck` with `io.github.jan-tennert.supabase:functions-kt` calling the authenticated `gemini-proxy` Edge Function (`supabase/functions/gemini-proxy/index.ts`).
+   - Keeps `GEMINI_API_KEY` exclusively on the Supabase server side and enforces Pro/trial access and daily quota via `consume_ai_quota()`.
 
-- `LessonNote` (مذكرات الدروس)
-- `CustomExercise` (بنك التمارين المخصصة)
-- `AssessmentDoc` (الفروض والاختبارات)
-- `PedagogicalLog` (دفتر النصوص اليومي)
-- `StudentGrade` (دفتر التنقيط، بما فيها الحفظ الجماعي `saveStudentGradesBatch`)
-- `TimetableSlot` (جدول التوقيت الأسبوعي)
-- `AttendanceRecord` (دفتر الغيابات والمشاركة)
+## 2. Manual Steps Required Before Production Use
 
-### Behavior Preserved
-- Client-side validation, field trimming, max lengths, and numeric clamping (`EducationRecordValidator`) match the previous Firestore rules/repository guards.
-- List sorting matches prior UI expectations (`updatedAt`/`createdAt` descending for notes/assessments/exercises, `sessionDate` descending for logs, `(classGroup, studentName)` for grades/attendance, `(dayOfWeek, startTime)` for timetable slots).
-- Reactive UI updates are preserved by refreshing per-`(userId, kind)` `StateFlow` caches after `save`, `saveBatch`, and `delete` (with optimistic fallback if post-write refresh fails).
-- Unconfigured environments (`SUPABASE_URL=not-configured` or `SUPABASE_ANON_KEY=not-configured`) fail writes gracefully instead of crashing at app startup.
-
-## 2. What Still Depends on Firebase (Kept Intentionally)
-
-Firebase dependencies in `gradle/libs.versions.toml` and `app/build.gradle.kts` must **not** be removed yet because the following subsystems still use Firebase:
-
-1. **Authentication (`AuthManager.kt`, `MainActivity.kt`):**
-   - Uses `Firebase.auth` + Credential Manager Google Sign-In (`GoogleAuthProvider`).
-2. **Teacher Profile, Payments, Subscriptions & Activation Codes (`OstoraRepository.kt`):**
-   - `TeacherProfile`, `PaymentConfig`, `SubscriptionRequest`, and `ActivationCode` still read/write Cloud Firestore (`users`, `app_settings/payment_config`, `subscription_requests`, `activation_codes`).
-3. **Pedagogical AI & App Check (`PedagogicalAiService.kt`, `AppCheckInit.kt`):**
-   - Uses `com.google.firebase.ai` and `firebase-appcheck`.
-
-## 3. Items Requiring a Supabase / Security Specialist
-
-1. **Authentication & JWT Session Integration (Critical):**
-   - `SupabaseClientProvider` currently installs only `Postgrest` with `SUPABASE_ANON_KEY`.
-   - `OstoraRepository` passes the Firebase `uid` string into `education_records.user_id`.
-   - Before production use, either migrate Google Sign-In to Supabase Auth (`io.github.jan-tennert.supabase:auth-kt`) so PostgREST receives a Supabase `authenticated` JWT, or bridge Firebase Auth via a verified JWT strategy.
-2. **Row Level Security (RLS) & Table Privileges (Critical):**
-   - `docs/supabase/education_records.draft.sql` is a **draft schema** and has **not** been deployed.
-   - Do **not** deploy `public.education_records` without enabling RLS and adding `to authenticated` ownership policies (`(select auth.uid())::text = user_id` or `uuid = auth.uid()`).
-   - Never embed `service_role` or `sb_secret_*` keys in `.env` or the Android app; use only the public `anon` / publishable key in `SUPABASE_ANON_KEY`.
-3. **Schema Strategy Reconciliation:**
-   - Note that the repository root also contains an unapplied patch (`OstoraDz2-supabase-backend.patch`) with a 7-table schema (`lesson_notes`, `assessments`, etc.), `profiles`, subscription RPCs, and a `gemini-proxy` Edge Function. Reconcile whether production will use `education_records` (PR #3) or the multi-table schema before applying SQL migrations.
-4. **Realtime Listeners (Optional Enhancement):**
-   - Currently `EducationRecordsRepository` refreshes on subscription start, explicit `refreshEducationRecords()`, and after local `save`/`delete` mutations. If multi-device live sync is needed, add Supabase Realtime (`realtime-kt`) after Auth + RLS are in place.
-5. **CI / Environment Variables & Windows Wrapper:**
-   - Set `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `GOOGLE_WEB_CLIENT_ID` in `.env` (local) and GitHub Actions Secrets (`.github/workflows/android-ci.yml`).
-   - Note: `gradlew.bat` is not present in the repository root (only the POSIX `gradlew` script is committed).
+1. **Review & Deploy Database Schema (Do Not Deploy Unreviewed):**
+   - Review [20261218000000_init.sql](../../supabase/migrations/20261218000000_init.sql) (unified schema combining `profiles`, `education_records` with RLS + validation trigger, `payment_config`, `subscription_requests`, `activation_codes`, and RPCs) and [rls_test.sql](../../supabase/tests/rls_test.sql).
+   - Deploy when ready: `npx supabase link --project-ref YOUR_REF && npx supabase db push`.
+2. **Deploy Edge Function & Secrets:**
+   - Set `GEMINI_API_KEY` and `AI_DAILY_LIMIT`: `npx supabase secrets set GEMINI_API_KEY=... AI_DAILY_LIMIT=60`
+   - Deploy function: `npx supabase functions deploy gemini-proxy`
+3. **Configure Google Provider in Supabase Auth:**
+   - Enable Google in Supabase Dashboard (**Authentication → Providers → Google**) with your Web OAuth Client ID and Client Secret, keeping **Skip nonce check disabled**.
+4. **Configure App & CI Secrets:**
+   - Set `GOOGLE_WEB_CLIENT_ID`, `SUPABASE_URL`, and `SUPABASE_ANON_KEY` (publishable/anon key only — never `service_role` or `sb_secret_*`) in local `.env` and GitHub Actions Secrets (`.github/workflows/android-ci.yml`).
+5. **Legacy Repo Artifacts:**
+   - `firebase-blueprint.json`, `firebase.json`, `firestore.rules`, `firestore.test.js`, `OstoraDz2-supabase-backend.patch`, and `docs/supabase/education_records.draft.sql` remain in the repo for reference/review and can be archived once the Supabase project is live.
+   - `gradlew.bat` is not present in the repository root (only POSIX `gradlew` is committed).
