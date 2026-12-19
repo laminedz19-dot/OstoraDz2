@@ -23,26 +23,39 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Login
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,15 +67,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.auth.AuthManager
 import com.example.ui.theme.AmberGold
@@ -74,21 +90,58 @@ import com.example.ui.theme.EmeraldPrimary
 fun AuthScreen(
     onAuthSuccess: () -> Unit
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val focusManager = LocalFocusManager.current
 
-    var isSigningIn by remember { mutableStateOf(false) }
+    var isSignUpMode by rememberSaveable { mutableStateOf(false) }
+    var fullName by rememberSaveable { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var passwordVisible by rememberSaveable { mutableStateOf(false) }
+    var isSubmitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var infoMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
-        AuthManager.attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            scope = scope,
-            onAuthSuccess = onAuthSuccess,
-            onUnauthenticated = { /* Stay on Google Sign-In screen */ }
-        )
+    val submitAction = {
+        focusManager.clearFocus()
+        errorMessage = null
+        infoMessage = null
+        isSubmitting = true
+        if (isSignUpMode) {
+            AuthManager.signUpWithEmail(
+                fullName = fullName,
+                email = email,
+                password = password,
+                scope = scope,
+                onAuthSuccess = {
+                    isSubmitting = false
+                    onAuthSuccess()
+                },
+                onConfirmationRequired = { msg ->
+                    isSubmitting = false
+                    infoMessage = msg
+                    isSignUpMode = false
+                },
+                onAuthError = { msg ->
+                    isSubmitting = false
+                    errorMessage = msg
+                }
+            )
+        } else {
+            AuthManager.signInWithEmail(
+                email = email,
+                password = password,
+                scope = scope,
+                onAuthSuccess = {
+                    isSubmitting = false
+                    onAuthSuccess()
+                },
+                onAuthError = { msg ->
+                    isSubmitting = false
+                    errorMessage = msg
+                }
+            )
+        }
     }
 
     Box(
@@ -154,7 +207,64 @@ fun AuthScreen(
                             textAlign = TextAlign.Center
                         )
 
-                        Spacer(Modifier.height(24.dp))
+                        Spacer(Modifier.height(20.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            FilterChip(
+                                selected = !isSignUpMode,
+                                onClick = {
+                                    if (!isSubmitting) {
+                                        isSignUpMode = false
+                                        errorMessage = null
+                                    }
+                                },
+                                label = {
+                                    Text(
+                                        text = stringResource(R.string.auth_sign_in_email),
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        textAlign = TextAlign.Center
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = EmeraldPrimary.copy(alpha = 0.14f),
+                                    selectedLabelColor = EmeraldDeep
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("auth_mode_sign_in")
+                            )
+                            FilterChip(
+                                selected = isSignUpMode,
+                                onClick = {
+                                    if (!isSubmitting) {
+                                        isSignUpMode = true
+                                        errorMessage = null
+                                        infoMessage = null
+                                    }
+                                },
+                                label = {
+                                    Text(
+                                        text = stringResource(R.string.auth_create_account),
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        textAlign = TextAlign.Center
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = EmeraldPrimary.copy(alpha = 0.14f),
+                                    selectedLabelColor = EmeraldDeep
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("auth_mode_sign_up")
+                            )
+                        }
+
+                        Spacer(Modifier.height(14.dp))
 
                         AnimatedVisibility(visible = errorMessage != null) {
                             Surface(
@@ -162,7 +272,7 @@ fun AuthScreen(
                                 color = MaterialTheme.colorScheme.errorContainer,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(bottom = 14.dp)
+                                    .padding(bottom = 12.dp)
                             ) {
                                 Text(
                                     text = errorMessage.orEmpty(),
@@ -173,29 +283,124 @@ fun AuthScreen(
                             }
                         }
 
-                        // Primary & Exclusive Fast Google Sign-In Button
-                        Button(
-                            onClick = {
-                                errorMessage = null
-                                isSigningIn = true
-                                AuthManager.onGoogleSignInClicked(
-                                    context = context,
-                                    credentialManager = credentialManager,
-                                    scope = scope,
-                                    onAuthSuccess = {
-                                        isSigningIn = false
-                                        onAuthSuccess()
-                                    },
-                                    onAuthError = { msg ->
-                                        isSigningIn = false
-                                        errorMessage = msg
-                                    },
-                                    onAuthCancelled = {
-                                        isSigningIn = false
-                                    }
+                        AnimatedVisibility(visible = infoMessage != null) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = EmeraldPrimary.copy(alpha = 0.12f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 12.dp)
+                            ) {
+                                Text(
+                                    text = infoMessage.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EmeraldDeep,
+                                    modifier = Modifier.padding(12.dp)
                                 )
+                            }
+                        }
+
+                        AnimatedVisibility(visible = isSignUpMode) {
+                            OutlinedTextField(
+                                value = fullName,
+                                onValueChange = { fullName = it },
+                                label = { Text("الاسم الكامل للأستاذ(ة)") },
+                                leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                                singleLine = true,
+                                enabled = !isSubmitting,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Text,
+                                    imeAction = ImeAction.Next
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 12.dp)
+                                    .testTag("auth_full_name_field")
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = email,
+                            onValueChange = { email = it },
+                            label = { Text("البريد الإلكتروني") },
+                            leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
+                            singleLine = true,
+                            enabled = !isSubmitting,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Email,
+                                imeAction = ImeAction.Next
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("auth_email_field")
+                        )
+
+                        Spacer(Modifier.height(12.dp))
+
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            label = { Text("كلمة المرور") },
+                            leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
+                            trailingIcon = {
+                                IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                    Icon(
+                                        imageVector = if (passwordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = if (passwordVisible) "إخفاء كلمة المرور" else "إظهار كلمة المرور"
+                                    )
+                                }
                             },
-                            enabled = !isSigningIn,
+                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            singleLine = true,
+                            enabled = !isSubmitting,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(onDone = { submitAction() }),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("auth_password_field")
+                        )
+
+                        if (!isSignUpMode) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.CenterEnd
+                            ) {
+                                TextButton(
+                                    enabled = !isSubmitting,
+                                    onClick = {
+                                        errorMessage = null
+                                        infoMessage = null
+                                        isSubmitting = true
+                                        AuthManager.sendPasswordReset(
+                                            email = email,
+                                            scope = scope,
+                                            onSuccess = { msg ->
+                                                isSubmitting = false
+                                                infoMessage = msg
+                                            },
+                                            onError = { msg ->
+                                                isSubmitting = false
+                                                errorMessage = msg
+                                            }
+                                        )
+                                    }
+                                ) {
+                                    Text("نسيت كلمة المرور؟")
+                                }
+                            }
+                        } else {
+                            Spacer(Modifier.height(14.dp))
+                        }
+
+                        Button(
+                            onClick = submitAction,
+                            enabled = !isSubmitting,
                             shape = RoundedCornerShape(18.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = EmeraldPrimary,
@@ -207,10 +412,10 @@ fun AuthScreen(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 60.dp)
-                                .testTag("google_sign_in_button")
+                                .heightIn(min = 56.dp)
+                                .testTag("email_auth_submit_button")
                         ) {
-                            if (isSigningIn) {
+                            if (isSubmitting) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(22.dp),
                                     color = Color.White,
@@ -223,33 +428,20 @@ fun AuthScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                             } else {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = Color.White.copy(alpha = 0.16f),
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Login,
-                                            contentDescription = null,
-                                            tint = AmberGoldLight,
-                                            modifier = Modifier.size(19.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Column(horizontalAlignment = Alignment.Start) {
-                                    Text(
-                                        text = stringResource(R.string.auth_sign_in_google),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = "تسجيل ودخول فوري بضغطة واحدة",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White.copy(alpha = 0.86f)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = if (isSignUpMode) Icons.Rounded.PersonAdd else Icons.Rounded.Login,
+                                    contentDescription = null,
+                                    tint = AmberGoldLight,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = stringResource(
+                                        if (isSignUpMode) R.string.auth_create_account else R.string.auth_sign_in_email
+                                    ),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
 

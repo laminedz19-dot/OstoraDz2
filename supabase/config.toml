@@ -1,0 +1,7 @@
+project_id = "ostoradz"
+
+[auth.email]
+enable_signup = true
+
+[functions.gemini-proxy]
+verify_jwt = true

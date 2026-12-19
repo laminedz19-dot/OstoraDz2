@@ -54,16 +54,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.ai.configureAppCheck
 import com.example.auth.AuthManager
 import com.example.notifications.ReminderScheduler
 import com.example.security.BiometricLockHelper
@@ -73,6 +70,7 @@ import com.example.data.AppPreferencesRepository
 import com.example.data.AppThemeMode
 import com.example.data.AssessmentDoc
 import com.example.data.AssessmentType
+import com.example.data.EducationRecordsRepository
 import com.example.data.ExerciseItem
 import com.example.data.LessonNote
 import com.example.data.OstoraRepository
@@ -80,6 +78,9 @@ import com.example.data.OstoraUserPrefs
 import com.example.data.PaymentConfig
 import com.example.data.StarterNoteTemplate
 import com.example.data.SubscriptionStatus
+import com.example.data.SupabaseAccountDataSource
+import com.example.data.SupabaseClientProvider
+import com.example.data.SupabaseEducationRecords
 import com.example.ui.OstoraViewModel
 import com.example.ui.UiState
 import com.example.ui.screens.AiAssistantDialog
@@ -93,16 +94,14 @@ import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.RemindersDialog
 import com.example.ui.screens.SubscriptionScreen
 import com.example.ui.theme.OstoraDzTheme
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.status.SessionStatus
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
             val prefsRepo = remember(applicationContext) { AppPreferencesRepository(applicationContext) }
@@ -145,20 +144,22 @@ fun OstoraAppRoot(
     userPrefs: OstoraUserPrefs,
     isDarkTheme: Boolean
 ) {
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val supabase = remember { SupabaseClientProvider.getOrNull() }
+    val fallbackSessionStatus = remember { MutableStateFlow<SessionStatus>(SessionStatus.NotAuthenticated()) }
+    val sessionStatus by (supabase?.auth?.sessionStatus ?: fallbackSessionStatus).collectAsStateWithLifecycle()
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+    if (sessionStatus is SessionStatus.Initializing) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+        return
     }
 
-    val user = currentUser
+    val user = (sessionStatus as? SessionStatus.Authenticated)?.session?.user
+        ?: supabase?.auth?.currentUserOrNull()
     if (user == null) {
         AuthScreen(
-            onAuthSuccess = { currentUser = Firebase.auth.currentUser }
+            onAuthSuccess = { /* SessionStatus updates automatically from Supabase Auth */ }
         )
     } else {
         val context = LocalContext.current
@@ -207,14 +208,14 @@ fun OstoraAppRoot(
         }
 
         Box(modifier = Modifier.fillMaxSize()) {
-            key(user.uid, user.email.orEmpty()) {
+            key(user.id, user.email.orEmpty()) {
                 AuthenticatedOstoraShell(
-                    currentUserId = user.uid,
-                    userDisplayName = user.displayName.orEmpty(),
+                    currentUserId = user.id,
+                    userDisplayName = AuthManager.displayName(user),
                     userEmail = user.email,
-                    userPhone = user.phoneNumber,
+                    userPhone = user.phone,
                     connectedProviders = AuthManager.getConnectedAuthMethods(user),
-                    accountCreatedTimestamp = user.metadata?.creationTimestamp,
+                    accountCreatedTimestamp = user.createdAt?.toEpochMilliseconds(),
                     prefsRepo = prefsRepo,
                     userPrefs = userPrefs,
                     isDarkTheme = isDarkTheme
@@ -244,19 +245,20 @@ private fun AuthenticatedOstoraShell(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val viewModel: OstoraViewModel = viewModel(
         key = "${currentUserId}_${userEmail.orEmpty()}",
         factory = viewModelFactory {
             initializer {
-                val app = checkNotNull(this[APPLICATION_KEY]) {
-                    "APPLICATION_KEY missing from CreationExtras"
-                }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val client = SupabaseClientProvider.getOrNull()
+                val educationRecords = EducationRecordsRepository(
+                    dataSource = client?.let(::SupabaseEducationRecords)
+                )
                 OstoraViewModel(
-                    repository = OstoraRepository(db),
+                    repository = OstoraRepository(
+                        accountDataSource = client?.let(::SupabaseAccountDataSource),
+                        educationRecords = educationRecords
+                    ),
                     currentUserId = currentUserId,
                     defaultDisplayName = userDisplayName
                 )
@@ -645,7 +647,7 @@ private fun AuthenticatedOstoraShell(
                                     viewModel.saveProfileHeader(name, wilaya, school, year, levels)
                                 },
                                 onSignOut = {
-                                    AuthManager.signOut(context, credentialManager, scope)
+                                    AuthManager.signOut(scope)
                                 }
                             )
                         }

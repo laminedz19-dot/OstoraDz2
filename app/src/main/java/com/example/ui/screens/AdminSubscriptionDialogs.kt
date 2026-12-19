@@ -61,7 +61,7 @@ import com.example.data.ActivationCode
 import com.example.data.QrCodeHelper
 import com.example.data.SubscriptionPlan
 import com.example.ui.theme.EmeraldPrimary
-import com.google.firebase.Timestamp
+import com.example.data.AppTimestamp
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -436,7 +436,7 @@ internal fun AdminReceiptImageDialog(
     )
 }
 
-internal fun formatAdminDate(timestamp: Timestamp?): String {
+internal fun formatAdminDate(timestamp: AppTimestamp?): String {
     val date = timestamp?.toDate() ?: return ""
     return SimpleDateFormat("dd/MM/yyyy", Locale.US).format(date)
 }
