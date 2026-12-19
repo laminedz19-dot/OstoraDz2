@@ -20,7 +20,10 @@ import kotlinx.coroutines.tasks.await
 
 class OstoraRepository(
     private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val auth: FirebaseAuth = Firebase.auth,
+    private val educationRecords: EducationRecordsRepository = EducationRecordsRepository(
+        SupabaseClientProvider.createOrNull()?.let(::SupabaseEducationRecords)
+    )
 ) {
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
@@ -762,840 +765,109 @@ class OstoraRepository(
         }
     }
 
-    // --- LESSON NOTES ---
-
-    fun observeLessonNotes(userId: String): Flow<List<LessonNote>> = flow {
+    private inline fun <T> observeUserRecords(
+        userId: String,
+        crossinline source: (String) -> Flow<List<T>>
+    ): Flow<List<T>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Session UID mismatch" }
-        val path = "users/$uid/lesson_notes"
-        emitAll(
-            userDocRef(uid).collection("lesson_notes")
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        LessonNote::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val toLog = firestoreError ?: (error as? Exception)
-                    if (toLog != null && auth.currentUser?.uid == uid) {
-                        handleFirestoreError(toLog, OperationType.LIST, path)
-                    }
-                    throw error
-                }
-        )
+        emitAll(source(uid))
     }
 
-    suspend fun saveLessonNote(note: LessonNote): Result<String> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/lesson_notes"
-        return try {
-            val uid = requireUserId()
-            val cleanDomain = note.domain.trim().ifBlank { "أنشطة عددية" }.take(80)
-            val cleanSequence = note.sequenceTitle.trim().take(150)
-            val cleanResource = note.resourceTitle.trim().take(180)
-            require(cleanSequence.isNotEmpty()) { "يرجى إدخال عنوان المقطع التعليمي" }
-            require(cleanResource.isNotEmpty()) { "يرجى إدخال عنوان المورد المعرفي" }
+    private suspend inline fun <R> withAuthenticatedUser(
+        block: (String) -> Result<R>
+    ): Result<R> {
+        val uid = auth.currentUser?.uid
+            ?: return Result.failure(IllegalStateException("يجب تسجيل الدخول أولاً."))
+        return block(uid)
+    }
 
-            val validLevel = MathLevel.fromCode(note.level).code
-            val validTerm = AcademicTerm.fromCode(note.term).code
-            val validStyle = NoteTemplateStyle.fromCode(note.templateStyle).code
-            val validDuration = note.durationMinutes.coerceIn(15L, 240L)
-
-            val col = userDocRef(uid).collection("lesson_notes")
-            val isUpdate = note.id.isNotBlank()
-            val docRef = if (isUpdate) col.document(note.id) else col.document()
-            path = docRef.path
-
-            if (isUpdate) {
-                docRef.update(
-                    mapOf(
-                        "level" to validLevel,
-                        "term" to validTerm,
-                        "domain" to cleanDomain,
-                        "sequenceTitle" to cleanSequence,
-                        "resourceTitle" to cleanResource,
-                        "noteNumber" to note.noteNumber.trim().take(24),
-                        "templateStyle" to validStyle,
-                        "durationMinutes" to validDuration,
-                        "targetCompetency" to note.targetCompetency.trim().take(500),
-                        "warmUpStage" to note.warmUpStage.trim().take(2000),
-                        "warmUpEval" to note.warmUpEval.trim().take(1200),
-                        "discoveryStage" to note.discoveryStage.trim().take(4000),
-                        "discoveryEval" to note.discoveryEval.trim().take(1500),
-                        "summaryStage" to note.summaryStage.trim().take(4000),
-                        "summaryEval" to note.summaryEval.trim().take(1500),
-                        "applicationStage" to note.applicationStage.trim().take(4000),
-                        "applicationEval" to note.applicationEval.trim().take(1500),
-                        "expectedDifficulties" to note.expectedDifficulties.trim().take(2000),
-                        "teachingTools" to note.teachingTools.trim().take(1000),
-                        "pedagogicalNotes" to note.pedagogicalNotes.trim().take(1500),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            } else {
-                docRef.set(
-                    mapOf(
-                        "userId" to uid,
-                        "level" to validLevel,
-                        "term" to validTerm,
-                        "domain" to cleanDomain,
-                        "sequenceTitle" to cleanSequence,
-                        "resourceTitle" to cleanResource,
-                        "noteNumber" to note.noteNumber.trim().take(24),
-                        "templateStyle" to validStyle,
-                        "durationMinutes" to validDuration,
-                        "targetCompetency" to note.targetCompetency.trim().take(500),
-                        "warmUpStage" to note.warmUpStage.trim().take(2000),
-                        "warmUpEval" to note.warmUpEval.trim().take(1200),
-                        "discoveryStage" to note.discoveryStage.trim().take(4000),
-                        "discoveryEval" to note.discoveryEval.trim().take(1500),
-                        "summaryStage" to note.summaryStage.trim().take(4000),
-                        "summaryEval" to note.summaryEval.trim().take(1500),
-                        "applicationStage" to note.applicationStage.trim().take(4000),
-                        "applicationEval" to note.applicationEval.trim().take(1500),
-                        "expectedDifficulties" to note.expectedDifficulties.trim().take(2000),
-                        "teachingTools" to note.teachingTools.trim().take(1000),
-                        "pedagogicalNotes" to note.pedagogicalNotes.trim().take(1500),
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            }
-            Result.success(docRef.id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, if (note.id.isNotBlank()) OperationType.UPDATE else OperationType.CREATE, path)
-            Result.failure(e)
+    suspend fun refreshEducationRecords(userId: String) {
+        val uid = auth.currentUser?.uid ?: return
+        if (uid == userId) {
+            educationRecords.refreshAll(uid)
         }
     }
 
-    suspend fun deleteLessonNote(noteId: String): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/lesson_notes/$noteId"
-        return try {
-            val uid = requireUserId()
-            require(noteId.isNotBlank()) { "معرف المذكرة غير صالح" }
-            val docRef = userDocRef(uid).collection("lesson_notes").document(noteId)
-            path = docRef.path
-            docRef.delete().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
-            Result.failure(e)
-        }
-    }
+    // --- LESSON NOTES (Supabase education_records) ---
 
-    // --- ASSESSMENTS ---
+    fun observeLessonNotes(userId: String): Flow<List<LessonNote>> =
+        observeUserRecords(userId) { uid -> educationRecords.observeLessonNotes(uid) }
 
-    fun observeAssessments(userId: String): Flow<List<AssessmentDoc>> = flow {
-        val uid = requireUserId()
-        check(uid == userId) { "Session UID mismatch" }
-        val path = "users/$uid/assessments"
-        emitAll(
-            userDocRef(uid).collection("assessments")
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        AssessmentDoc::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val toLog = firestoreError ?: (error as? Exception)
-                    if (toLog != null && auth.currentUser?.uid == uid) {
-                        handleFirestoreError(toLog, OperationType.LIST, path)
-                    }
-                    throw error
-                }
-        )
-    }
+    suspend fun saveLessonNote(note: LessonNote): Result<String> =
+        withAuthenticatedUser { uid -> educationRecords.saveLessonNote(uid, note) }
 
-    suspend fun saveAssessment(assessment: AssessmentDoc): Result<String> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/assessments"
-        return try {
-            val uid = requireUserId()
-            val cleanTitle = assessment.title.trim().take(160)
-            require(cleanTitle.isNotEmpty()) { "يرجى إدخال عنوان الموضوع" }
-            val cleanExercises = assessment.exercises
-                .filter { it.statement.isNotBlank() }
-                .take(12)
-            require(cleanExercises.isNotEmpty()) { "يرجى إضافة تمرين واحد على الأقل" }
+    suspend fun deleteLessonNote(noteId: String): Result<Unit> =
+        withAuthenticatedUser { uid -> educationRecords.deleteLessonNote(uid, noteId) }
 
-            val validType = AssessmentType.fromCode(assessment.docType).code
-            val validLevel = MathLevel.fromCode(assessment.level).code
-            val validTerm = AcademicTerm.fromCode(assessment.term).code
-            val cleanDuration = assessment.durationLabel.trim().ifBlank { "1 ساعة" }.take(40)
-            val computedPoints = cleanExercises.sumOf { it.points.coerceIn(1L, 20L) }.coerceIn(1L, 40L)
-            val exerciseMaps = cleanExercises.map { it.toMap() }
+    // --- ASSESSMENTS (Supabase education_records) ---
 
-            val col = userDocRef(uid).collection("assessments")
-            val isUpdate = assessment.id.isNotBlank()
-            val docRef = if (isUpdate) col.document(assessment.id) else col.document()
-            path = docRef.path
+    fun observeAssessments(userId: String): Flow<List<AssessmentDoc>> =
+        observeUserRecords(userId) { uid -> educationRecords.observeAssessments(uid) }
 
-            if (isUpdate) {
-                docRef.update(
-                    mapOf(
-                        "title" to cleanTitle,
-                        "docType" to validType,
-                        "level" to validLevel,
-                        "term" to validTerm,
-                        "durationLabel" to cleanDuration,
-                        "totalPoints" to computedPoints,
-                        "exercises" to exerciseMaps,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            } else {
-                docRef.set(
-                    mapOf(
-                        "userId" to uid,
-                        "title" to cleanTitle,
-                        "docType" to validType,
-                        "level" to validLevel,
-                        "term" to validTerm,
-                        "durationLabel" to cleanDuration,
-                        "totalPoints" to computedPoints,
-                        "exercises" to exerciseMaps,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            }
-            Result.success(docRef.id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, if (assessment.id.isNotBlank()) OperationType.UPDATE else OperationType.CREATE, path)
-            Result.failure(e)
-        }
-    }
+    suspend fun saveAssessment(assessment: AssessmentDoc): Result<String> =
+        withAuthenticatedUser { uid -> educationRecords.saveAssessment(uid, assessment) }
 
-    suspend fun deleteAssessment(assessmentId: String): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/assessments/$assessmentId"
-        return try {
-            val uid = requireUserId()
-            require(assessmentId.isNotBlank()) { "معرف الموضوع غير صالح" }
-            val docRef = userDocRef(uid).collection("assessments").document(assessmentId)
-            path = docRef.path
-            docRef.delete().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
-            Result.failure(e)
-        }
-    }
+    suspend fun deleteAssessment(assessmentId: String): Result<Unit> =
+        withAuthenticatedUser { uid -> educationRecords.deleteAssessment(uid, assessmentId) }
 
-    // --- CUSTOM EXERCISES (بنك التمارين المخصصة لكل مستوى) ---
+    // --- CUSTOM EXERCISES (Supabase education_records) ---
 
-    fun observeCustomExercises(userId: String): Flow<List<CustomExercise>> = flow {
-        val uid = requireUserId()
-        check(uid == userId) { "Session UID mismatch" }
-        val path = "users/$uid/custom_exercises"
-        emitAll(
-            userDocRef(uid).collection("custom_exercises")
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        CustomExercise::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val toLog = firestoreError ?: (error as? Exception)
-                    if (toLog != null && auth.currentUser?.uid == uid) {
-                        handleFirestoreError(toLog, OperationType.LIST, path)
-                    }
-                    throw error
-                }
-        )
-    }
+    fun observeCustomExercises(userId: String): Flow<List<CustomExercise>> =
+        observeUserRecords(userId) { uid -> educationRecords.observeCustomExercises(uid) }
 
-    suspend fun saveCustomExercise(exercise: CustomExercise): Result<String> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/custom_exercises"
-        return try {
-            val uid = requireUserId()
-            val cleanTitle = exercise.title.trim().take(120)
-            val cleanStatement = exercise.statement.trim().take(4000)
-            require(cleanTitle.isNotEmpty()) { "يرجى إدخال عنوان التمرين" }
-            require(cleanStatement.isNotEmpty()) { "يرجى إدخال نص التمرين" }
+    suspend fun saveCustomExercise(exercise: CustomExercise): Result<String> =
+        withAuthenticatedUser { uid -> educationRecords.saveCustomExercise(uid, exercise) }
 
-            val validLevel = MathLevel.fromCode(exercise.level).code
-            val validTerm = AcademicTerm.fromCode(exercise.term).code
-            val cleanDomain = exercise.domain.trim().ifBlank { "أنشطة عددية" }.take(80)
-            val validDifficulty = ExerciseDifficulty.fromCode(exercise.difficulty).code
-            val validPoints = exercise.points.coerceIn(1L, 20L)
-            val cleanSolution = exercise.solution.trim().take(4000)
+    suspend fun deleteCustomExercise(exerciseId: String): Result<Unit> =
+        withAuthenticatedUser { uid -> educationRecords.deleteCustomExercise(uid, exerciseId) }
 
-            val col = userDocRef(uid).collection("custom_exercises")
-            val isUpdate = exercise.id.isNotBlank()
-            val docRef = if (isUpdate) col.document(exercise.id) else col.document()
-            path = docRef.path
+    // --- PEDAGOGICAL DAILY LOGS (Supabase education_records) ---
 
-            if (isUpdate) {
-                docRef.update(
-                    mapOf(
-                        "level" to validLevel,
-                        "term" to validTerm,
-                        "domain" to cleanDomain,
-                        "difficulty" to validDifficulty,
-                        "title" to cleanTitle,
-                        "points" to validPoints,
-                        "statement" to cleanStatement,
-                        "solution" to cleanSolution,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            } else {
-                docRef.set(
-                    mapOf(
-                        "userId" to uid,
-                        "level" to validLevel,
-                        "term" to validTerm,
-                        "domain" to cleanDomain,
-                        "difficulty" to validDifficulty,
-                        "title" to cleanTitle,
-                        "points" to validPoints,
-                        "statement" to cleanStatement,
-                        "solution" to cleanSolution,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            }
-            Result.success(docRef.id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, if (exercise.id.isNotBlank()) OperationType.UPDATE else OperationType.CREATE, path)
-            Result.failure(e)
-        }
-    }
+    fun observePedagogicalLogs(userId: String): Flow<List<PedagogicalLog>> =
+        observeUserRecords(userId) { uid -> educationRecords.observePedagogicalLogs(uid) }
 
-    suspend fun deleteCustomExercise(exerciseId: String): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/custom_exercises/$exerciseId"
-        return try {
-            val uid = requireUserId()
-            require(exerciseId.isNotBlank()) { "معرف التمرين غير صالح" }
-            val docRef = userDocRef(uid).collection("custom_exercises").document(exerciseId)
-            path = docRef.path
-            docRef.delete().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
-            Result.failure(e)
-        }
-    }
+    suspend fun savePedagogicalLog(log: PedagogicalLog): Result<String> =
+        withAuthenticatedUser { uid -> educationRecords.savePedagogicalLog(uid, log) }
 
-    // --- PEDAGOGICAL DAILY LOGS ---
+    suspend fun deletePedagogicalLog(logId: String): Result<Unit> =
+        withAuthenticatedUser { uid -> educationRecords.deletePedagogicalLog(uid, logId) }
 
-    fun observePedagogicalLogs(userId: String): Flow<List<PedagogicalLog>> = flow {
-        val uid = requireUserId()
-        check(uid == userId) { "Session UID mismatch" }
-        val path = "users/$uid/pedagogical_logs"
-        emitAll(
-            userDocRef(uid).collection("pedagogical_logs")
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        PedagogicalLog::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.sessionDate }
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val toLog = firestoreError ?: (error as? Exception)
-                    if (toLog != null && auth.currentUser?.uid == uid) {
-                        handleFirestoreError(toLog, OperationType.LIST, path)
-                    }
-                    throw error
-                }
-        )
-    }
+    // --- STUDENT GRADES (Supabase education_records) ---
 
-    suspend fun savePedagogicalLog(log: PedagogicalLog): Result<String> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/pedagogical_logs"
-        return try {
-            val uid = requireUserId()
-            val cleanClass = log.classGroup.trim().take(40)
-            val cleanDate = log.sessionDate.trim().take(30)
-            val cleanTitle = log.lessonTitle.trim().take(200)
-            require(cleanClass.isNotEmpty()) { "يرجى إدخال رمز القسم (مثلاً 4م1)" }
-            require(cleanDate.isNotEmpty()) { "يرجى تحديد تاريخ الحصة" }
-            require(cleanTitle.isNotEmpty()) { "يرجى إدخال عنوان الدرس أو النشاط" }
+    fun observeStudentGrades(userId: String): Flow<List<StudentGrade>> =
+        observeUserRecords(userId) { uid -> educationRecords.observeStudentGrades(uid) }
 
-            val validLevel = MathLevel.fromCode(log.level).code
-            val validActivity = LogActivityType.fromCode(log.activityType).code
+    suspend fun saveStudentGrade(grade: StudentGrade): Result<String> =
+        withAuthenticatedUser { uid -> educationRecords.saveStudentGrade(uid, grade) }
 
-            val col = userDocRef(uid).collection("pedagogical_logs")
-            val isUpdate = log.id.isNotBlank()
-            val docRef = if (isUpdate) col.document(log.id) else col.document()
-            path = docRef.path
+    suspend fun deleteStudentGrade(gradeId: String): Result<Unit> =
+        withAuthenticatedUser { uid -> educationRecords.deleteStudentGrade(uid, gradeId) }
 
-            if (isUpdate) {
-                docRef.update(
-                    mapOf(
-                        "classGroup" to cleanClass,
-                        "level" to validLevel,
-                        "sessionDate" to cleanDate,
-                        "activityType" to validActivity,
-                        "lessonTitle" to cleanTitle,
-                        "homeworkNote" to log.homeworkNote.trim().take(500),
-                        "observation" to log.observation.trim().take(1000),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            } else {
-                docRef.set(
-                    mapOf(
-                        "userId" to uid,
-                        "classGroup" to cleanClass,
-                        "level" to validLevel,
-                        "sessionDate" to cleanDate,
-                        "activityType" to validActivity,
-                        "lessonTitle" to cleanTitle,
-                        "homeworkNote" to log.homeworkNote.trim().take(500),
-                        "observation" to log.observation.trim().take(1000),
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            }
-            Result.success(docRef.id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, if (log.id.isNotBlank()) OperationType.UPDATE else OperationType.CREATE, path)
-            Result.failure(e)
-        }
-    }
+    // --- WEEKLY TIMETABLE SLOTS (Supabase education_records) ---
 
-    suspend fun deletePedagogicalLog(logId: String): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/pedagogical_logs/$logId"
-        return try {
-            val uid = requireUserId()
-            require(logId.isNotBlank()) { "معرف الحصة غير صالح" }
-            val docRef = userDocRef(uid).collection("pedagogical_logs").document(logId)
-            path = docRef.path
-            docRef.delete().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
-            Result.failure(e)
-        }
-    }
+    fun observeTimetableSlots(userId: String): Flow<List<TimetableSlot>> =
+        observeUserRecords(userId) { uid -> educationRecords.observeTimetableSlots(uid) }
 
-    // --- STUDENT GRADES (دفتر التنقيط) ---
+    suspend fun saveTimetableSlot(slot: TimetableSlot): Result<String> =
+        withAuthenticatedUser { uid -> educationRecords.saveTimetableSlot(uid, slot) }
 
-    fun observeStudentGrades(userId: String): Flow<List<StudentGrade>> = flow {
-        val uid = requireUserId()
-        check(uid == userId) { "Session UID mismatch" }
-        val path = "users/$uid/student_grades"
-        emitAll(
-            userDocRef(uid).collection("student_grades")
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        StudentGrade::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedWith(compareBy<StudentGrade> { it.classGroup }.thenBy { it.studentName })
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val toLog = firestoreError ?: (error as? Exception)
-                    if (toLog != null && auth.currentUser?.uid == uid) {
-                        handleFirestoreError(toLog, OperationType.LIST, path)
-                    }
-                    throw error
-                }
-        )
-    }
+    suspend fun deleteTimetableSlot(slotId: String): Result<Unit> =
+        withAuthenticatedUser { uid -> educationRecords.deleteTimetableSlot(uid, slotId) }
 
-    suspend fun saveStudentGrade(grade: StudentGrade): Result<String> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/student_grades"
-        return try {
-            val uid = requireUserId()
-            val cleanClass = grade.classGroup.trim().take(40)
-            val cleanName = grade.studentName.trim().take(100)
-            require(cleanClass.isNotEmpty()) { "يرجى إدخال رمز القسم (مثلاً 4م1)" }
-            require(cleanName.isNotEmpty()) { "يرجى إدخال اسم ولقب التلميذ" }
+    // --- ATTENDANCE & CLASSROOM PARTICIPATION (Supabase education_records) ---
 
-            val validLevel = MathLevel.fromCode(grade.level).code
-            val validTerm = AcademicTerm.fromCode(grade.term).code
-            val safeCont = grade.continuousEval.coerceIn(0.0, 20.0)
-            val safeTest = grade.testScore.coerceIn(0.0, 20.0)
-            val safeExam = grade.examScore.coerceIn(0.0, 20.0)
-            val cleanObs = grade.observation.trim().take(300)
+    fun observeAttendanceRecords(userId: String): Flow<List<AttendanceRecord>> =
+        observeUserRecords(userId) { uid -> educationRecords.observeAttendanceRecords(uid) }
 
-            val col = userDocRef(uid).collection("student_grades")
-            val isUpdate = grade.id.isNotBlank()
-            val docRef = if (isUpdate) col.document(grade.id) else col.document()
-            path = docRef.path
+    suspend fun saveAttendanceRecord(record: AttendanceRecord): Result<String> =
+        withAuthenticatedUser { uid -> educationRecords.saveAttendanceRecord(uid, record) }
 
-            if (isUpdate) {
-                docRef.update(
-                    mapOf(
-                        "classGroup" to cleanClass,
-                        "level" to validLevel,
-                        "term" to validTerm,
-                        "studentName" to cleanName,
-                        "continuousEval" to safeCont,
-                        "testScore" to safeTest,
-                        "examScore" to safeExam,
-                        "observation" to cleanObs,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            } else {
-                docRef.set(
-                    mapOf(
-                        "userId" to uid,
-                        "classGroup" to cleanClass,
-                        "level" to validLevel,
-                        "term" to validTerm,
-                        "studentName" to cleanName,
-                        "continuousEval" to safeCont,
-                        "testScore" to safeTest,
-                        "examScore" to safeExam,
-                        "observation" to cleanObs,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            }
-            Result.success(docRef.id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, if (grade.id.isNotBlank()) OperationType.UPDATE else OperationType.CREATE, path)
-            Result.failure(e)
-        }
-    }
+    suspend fun deleteAttendanceRecord(recordId: String): Result<Unit> =
+        withAuthenticatedUser { uid -> educationRecords.deleteAttendanceRecord(uid, recordId) }
 
-    suspend fun deleteStudentGrade(gradeId: String): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/student_grades/$gradeId"
-        return try {
-            val uid = requireUserId()
-            require(gradeId.isNotBlank()) { "معرف النقطة غير صالح" }
-            val docRef = userDocRef(uid).collection("student_grades").document(gradeId)
-            path = docRef.path
-            docRef.delete().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
-            Result.failure(e)
-        }
-    }
-
-    // --- WEEKLY TIMETABLE SLOTS (جدول التوقيت الأسبوعي) ---
-
-    fun observeTimetableSlots(userId: String): Flow<List<TimetableSlot>> = flow {
-        val uid = requireUserId()
-        check(uid == userId) { "Session UID mismatch" }
-        val path = "users/$uid/timetable_slots"
-        emitAll(
-            userDocRef(uid).collection("timetable_slots")
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        TimetableSlot::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedWith(compareBy<TimetableSlot> { it.dayOfWeek }.thenBy { it.startTime })
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val toLog = firestoreError ?: (error as? Exception)
-                    if (toLog != null && auth.currentUser?.uid == uid) {
-                        handleFirestoreError(toLog, OperationType.LIST, path)
-                    }
-                    throw error
-                }
-        )
-    }
-
-    suspend fun saveTimetableSlot(slot: TimetableSlot): Result<String> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/timetable_slots"
-        return try {
-            val uid = requireUserId()
-            val cleanClass = slot.classGroup.trim().take(40)
-            val cleanStart = slot.startTime.trim().take(15)
-            val cleanEnd = slot.endTime.trim().take(15)
-            require(cleanClass.isNotEmpty()) { "يرجى إدخال رمز القسم (مثلاً 4م1)" }
-            require(cleanStart.isNotEmpty() && cleanEnd.isNotEmpty()) { "يرجى تحديد وقت الحصة" }
-
-            val validDay = slot.dayOfWeek.coerceIn(0L, 4L)
-            val validLevel = MathLevel.fromCode(slot.level).code
-            val cleanRoom = slot.room.trim().take(40)
-            val cleanNoteId = slot.linkedNoteId.trim().take(128)
-            val cleanNoteTitle = slot.linkedNoteTitle.trim().take(180)
-
-            val col = userDocRef(uid).collection("timetable_slots")
-            val isUpdate = slot.id.isNotBlank()
-            val docRef = if (isUpdate) col.document(slot.id) else col.document()
-            path = docRef.path
-
-            if (isUpdate) {
-                docRef.update(
-                    mapOf(
-                        "dayOfWeek" to validDay,
-                        "startTime" to cleanStart,
-                        "endTime" to cleanEnd,
-                        "classGroup" to cleanClass,
-                        "level" to validLevel,
-                        "room" to cleanRoom,
-                        "linkedNoteId" to cleanNoteId,
-                        "linkedNoteTitle" to cleanNoteTitle,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            } else {
-                docRef.set(
-                    mapOf(
-                        "userId" to uid,
-                        "dayOfWeek" to validDay,
-                        "startTime" to cleanStart,
-                        "endTime" to cleanEnd,
-                        "classGroup" to cleanClass,
-                        "level" to validLevel,
-                        "room" to cleanRoom,
-                        "linkedNoteId" to cleanNoteId,
-                        "linkedNoteTitle" to cleanNoteTitle,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            }
-            Result.success(docRef.id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, if (slot.id.isNotBlank()) OperationType.UPDATE else OperationType.CREATE, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun deleteTimetableSlot(slotId: String): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/timetable_slots/$slotId"
-        return try {
-            val uid = requireUserId()
-            require(slotId.isNotBlank()) { "معرف الحصة غير صالح" }
-            val docRef = userDocRef(uid).collection("timetable_slots").document(slotId)
-            path = docRef.path
-            docRef.delete().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
-            Result.failure(e)
-        }
-    }
-
-    // --- ATTENDANCE & CLASSROOM PARTICIPATION (دفتر الغيابات والمشاركة) ---
-
-    fun observeAttendanceRecords(userId: String): Flow<List<AttendanceRecord>> = flow {
-        val uid = requireUserId()
-        check(uid == userId) { "Session UID mismatch" }
-        val path = "users/$uid/attendance_records"
-        emitAll(
-            userDocRef(uid).collection("attendance_records")
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        AttendanceRecord::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedWith(compareBy<AttendanceRecord> { it.classGroup }.thenBy { it.studentName })
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val toLog = firestoreError ?: (error as? Exception)
-                    if (toLog != null && auth.currentUser?.uid == uid) {
-                        handleFirestoreError(toLog, OperationType.LIST, path)
-                    }
-                    throw error
-                }
-        )
-    }
-
-    suspend fun saveAttendanceRecord(record: AttendanceRecord): Result<String> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/attendance_records"
-        return try {
-            val uid = requireUserId()
-            val cleanClass = record.classGroup.trim().take(40)
-            val cleanName = record.studentName.trim().take(100)
-            require(cleanClass.isNotEmpty()) { "يرجى إدخال رمز القسم (مثلاً 4م1)" }
-            require(cleanName.isNotEmpty()) { "يرجى إدخال اسم ولقب التلميذ" }
-
-            val validLevel = MathLevel.fromCode(record.level).code
-            val validTerm = AcademicTerm.fromCode(record.term).code
-            val safeAbs = record.absencesCount.coerceIn(0L, 60L)
-            val safeLates = record.latesCount.coerceIn(0L, 60L)
-            val safePart = record.participationPoints.coerceIn(0L, 20L)
-            val safeBeh = record.behaviorScore.coerceIn(0L, 20L)
-            val cleanDate = record.lastSessionDate.trim().take(30)
-            val cleanNote = record.note.trim().take(300)
-
-            val col = userDocRef(uid).collection("attendance_records")
-            val isUpdate = record.id.isNotBlank()
-            val docRef = if (isUpdate) col.document(record.id) else col.document()
-            path = docRef.path
-
-            if (isUpdate) {
-                docRef.update(
-                    mapOf(
-                        "classGroup" to cleanClass,
-                        "level" to validLevel,
-                        "term" to validTerm,
-                        "studentName" to cleanName,
-                        "absencesCount" to safeAbs,
-                        "latesCount" to safeLates,
-                        "participationPoints" to safePart,
-                        "behaviorScore" to safeBeh,
-                        "lastSessionDate" to cleanDate,
-                        "note" to cleanNote,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            } else {
-                docRef.set(
-                    mapOf(
-                        "userId" to uid,
-                        "classGroup" to cleanClass,
-                        "level" to validLevel,
-                        "term" to validTerm,
-                        "studentName" to cleanName,
-                        "absencesCount" to safeAbs,
-                        "latesCount" to safeLates,
-                        "participationPoints" to safePart,
-                        "behaviorScore" to safeBeh,
-                        "lastSessionDate" to cleanDate,
-                        "note" to cleanNote,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            }
-            Result.success(docRef.id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, if (record.id.isNotBlank()) OperationType.UPDATE else OperationType.CREATE, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun deleteAttendanceRecord(recordId: String): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/attendance_records/$recordId"
-        return try {
-            val uid = requireUserId()
-            require(recordId.isNotBlank()) { "معرف السجل غير صالح" }
-            val docRef = userDocRef(uid).collection("attendance_records").document(recordId)
-            path = docRef.path
-            docRef.delete().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun saveStudentGradesBatch(grades: List<StudentGrade>): Result<Int> {
-        val path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/student_grades"
-        return try {
-            val uid = requireUserId()
-            val col = userDocRef(uid).collection("student_grades")
-            var saved = 0
-            grades.take(120).chunked(40).forEach { chunk ->
-                val batch = db.batch()
-                chunk.forEach { g ->
-                    val cleanName = g.studentName.trim().take(100)
-                    val cleanClass = g.classGroup.trim().ifBlank { "4م1" }.take(40)
-                    if (cleanName.isNotEmpty()) {
-                        if (g.id.isNotBlank()) {
-                            val ref = col.document(g.id)
-                            batch.update(
-                                ref,
-                                mapOf(
-                                    "classGroup" to cleanClass,
-                                    "level" to MathLevel.fromCode(g.level).code,
-                                    "term" to AcademicTerm.fromCode(g.term).code,
-                                    "studentName" to cleanName,
-                                    "continuousEval" to g.continuousEval.coerceIn(0.0, 20.0),
-                                    "testScore" to g.testScore.coerceIn(0.0, 20.0),
-                                    "examScore" to g.examScore.coerceIn(0.0, 20.0),
-                                    "observation" to g.observation.trim().take(300),
-                                    "updatedAt" to FieldValue.serverTimestamp()
-                                )
-                            )
-                        } else {
-                            val ref = col.document()
-                            batch.set(
-                                ref,
-                                mapOf(
-                                    "userId" to uid,
-                                    "classGroup" to cleanClass,
-                                    "level" to MathLevel.fromCode(g.level).code,
-                                    "term" to AcademicTerm.fromCode(g.term).code,
-                                    "studentName" to cleanName,
-                                    "continuousEval" to g.continuousEval.coerceIn(0.0, 20.0),
-                                    "testScore" to g.testScore.coerceIn(0.0, 20.0),
-                                    "examScore" to g.examScore.coerceIn(0.0, 20.0),
-                                    "observation" to g.observation.trim().take(300),
-                                    "createdAt" to FieldValue.serverTimestamp(),
-                                    "updatedAt" to FieldValue.serverTimestamp()
-                                )
-                            )
-                        }
-                        saved += 1
-                    }
-                }
-                batch.commit().await()
-            }
-            Result.success(saved)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
-            Result.failure(e)
-        }
-    }
+    suspend fun saveStudentGradesBatch(grades: List<StudentGrade>): Result<Int> =
+        withAuthenticatedUser { uid -> educationRecords.saveStudentGradesBatch(uid, grades) }
 }
 
 

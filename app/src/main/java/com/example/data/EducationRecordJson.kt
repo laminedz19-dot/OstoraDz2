@@ -182,9 +182,9 @@ object EducationRecordJson {
             level = if (json.isNull("level")) defaults.level else json.optString("level", defaults.level),
             term = if (json.isNull("term")) defaults.term else json.optString("term", defaults.term),
             studentName = if (json.isNull("studentName")) defaults.studentName else json.optString("studentName", defaults.studentName),
-            continuousEval = if (json.isNull("continuousEval")) defaults.continuousEval else json.optDouble("continuousEval", defaults.continuousEval),
-            testScore = if (json.isNull("testScore")) defaults.testScore else json.optDouble("testScore", defaults.testScore),
-            examScore = if (json.isNull("examScore")) defaults.examScore else json.optDouble("examScore", defaults.examScore),
+            continuousEval = optFiniteDouble(json, "continuousEval", defaults.continuousEval),
+            testScore = optFiniteDouble(json, "testScore", defaults.testScore),
+            examScore = optFiniteDouble(json, "examScore", defaults.examScore),
             observation = if (json.isNull("observation")) defaults.observation else json.optString("observation", defaults.observation)
         )
     }
@@ -251,4 +251,9 @@ object EducationRecordJson {
         )
     }
 
+    private fun optFiniteDouble(json: JSONObject, key: String, fallback: Double): Double {
+        if (json.isNull(key)) return fallback
+        val parsed = json.optDouble(key, fallback)
+        return if (parsed.isNaN() || parsed.isInfinite()) fallback else parsed
+    }
 }

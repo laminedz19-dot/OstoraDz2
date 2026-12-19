@@ -73,6 +73,7 @@ import com.example.data.AppPreferencesRepository
 import com.example.data.AppThemeMode
 import com.example.data.AssessmentDoc
 import com.example.data.AssessmentType
+import com.example.data.EducationRecordsRepository
 import com.example.data.ExerciseItem
 import com.example.data.LessonNote
 import com.example.data.OstoraRepository
@@ -80,6 +81,8 @@ import com.example.data.OstoraUserPrefs
 import com.example.data.PaymentConfig
 import com.example.data.StarterNoteTemplate
 import com.example.data.SubscriptionStatus
+import com.example.data.SupabaseClientProvider
+import com.example.data.SupabaseEducationRecords
 import com.example.ui.OstoraViewModel
 import com.example.ui.UiState
 import com.example.ui.screens.AiAssistantDialog
@@ -255,8 +258,11 @@ private fun AuthenticatedOstoraShell(
                 }
                 val databaseId = app.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(databaseId)
+                val educationRecords = EducationRecordsRepository(
+                    dataSource = SupabaseClientProvider.createOrNull()?.let(::SupabaseEducationRecords)
+                )
                 OstoraViewModel(
-                    repository = OstoraRepository(db),
+                    repository = OstoraRepository(db = db, educationRecords = educationRecords),
                     currentUserId = currentUserId,
                     defaultDisplayName = userDisplayName
                 )

@@ -97,16 +97,15 @@ class OstoraViewModel(
             initialValue = UiState.Loading
         )
 
-    val lessonNotesState: StateFlow<UiState<List<LessonNote>>> = repository.observeLessonNotes(currentUserId)
-        .map<List<LessonNote>, UiState<List<LessonNote>>> { UiState.Success(it) }
+    private fun <T> kotlinx.coroutines.flow.Flow<List<T>>.asEducationUiState(
+        fallbackError: String
+    ): StateFlow<UiState<List<T>>> = map<List<T>, UiState<List<T>>> { UiState.Success(it) }
         .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val root = firestoreError ?: error
-            Log.w(TAG, "Error observing lesson notes", root)
-            emit(UiState.Error(root.message ?: "تعذر تحميل المذكرات"))
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing $fallbackError", error)
+            val msg = error.message?.takeIf { it.isNotBlank() } ?: fallbackError
+            _feedbackMessage.tryEmit(msg)
+            emit(UiState.Error(msg))
         }
         .stateIn(
             scope = viewModelScope,
@@ -114,108 +113,26 @@ class OstoraViewModel(
             initialValue = UiState.Loading
         )
 
-    val assessmentsState: StateFlow<UiState<List<AssessmentDoc>>> = repository.observeAssessments(currentUserId)
-        .map<List<AssessmentDoc>, UiState<List<AssessmentDoc>>> { UiState.Success(it) }
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val root = firestoreError ?: error
-            Log.w(TAG, "Error observing assessments", root)
-            emit(UiState.Error(root.message ?: "تعذر تحميل الفروض والاختبارات"))
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = UiState.Loading
-        )
+    val lessonNotesState: StateFlow<UiState<List<LessonNote>>> =
+        repository.observeLessonNotes(currentUserId).asEducationUiState("تعذر تحميل المذكرات")
+
+    val assessmentsState: StateFlow<UiState<List<AssessmentDoc>>> =
+        repository.observeAssessments(currentUserId).asEducationUiState("تعذر تحميل الفروض والاختبارات")
 
     val customExercisesState: StateFlow<UiState<List<CustomExercise>>> =
-        repository.observeCustomExercises(currentUserId)
-            .map<List<CustomExercise>, UiState<List<CustomExercise>>> { UiState.Success(it) }
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val root = firestoreError ?: error
-                Log.w(TAG, "Error observing custom exercises", root)
-                emit(UiState.Error(root.message ?: "تعذر تحميل التمارين المخصصة"))
-            }
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-                initialValue = UiState.Loading
-            )
+        repository.observeCustomExercises(currentUserId).asEducationUiState("تعذر تحميل التمارين المخصصة")
 
-    val pedagogicalLogsState: StateFlow<UiState<List<PedagogicalLog>>> = repository.observePedagogicalLogs(currentUserId)
-        .map<List<PedagogicalLog>, UiState<List<PedagogicalLog>>> { UiState.Success(it) }
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val root = firestoreError ?: error
-            Log.w(TAG, "Error observing pedagogical logs", root)
-            emit(UiState.Error(root.message ?: "تعذر تحميل دفتر النصوص"))
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = UiState.Loading
-        )
+    val pedagogicalLogsState: StateFlow<UiState<List<PedagogicalLog>>> =
+        repository.observePedagogicalLogs(currentUserId).asEducationUiState("تعذر تحميل دفتر النصوص")
 
-    val studentGradesState: StateFlow<UiState<List<StudentGrade>>> = repository.observeStudentGrades(currentUserId)
-        .map<List<StudentGrade>, UiState<List<StudentGrade>>> { UiState.Success(it) }
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val root = firestoreError ?: error
-            Log.w(TAG, "Error observing student grades", root)
-            emit(UiState.Error(root.message ?: "تعذر تحميل دفتر التنقيط"))
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = UiState.Loading
-        )
+    val studentGradesState: StateFlow<UiState<List<StudentGrade>>> =
+        repository.observeStudentGrades(currentUserId).asEducationUiState("تعذر تحميل دفتر التنقيط")
 
-    val timetableSlotsState: StateFlow<UiState<List<TimetableSlot>>> = repository.observeTimetableSlots(currentUserId)
-        .map<List<TimetableSlot>, UiState<List<TimetableSlot>>> { UiState.Success(it) }
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val root = firestoreError ?: error
-            Log.w(TAG, "Error observing timetable slots", root)
-            emit(UiState.Error(root.message ?: "تعذر تحميل جدول التوقيت"))
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = UiState.Loading
-        )
+    val timetableSlotsState: StateFlow<UiState<List<TimetableSlot>>> =
+        repository.observeTimetableSlots(currentUserId).asEducationUiState("تعذر تحميل جدول التوقيت")
 
-    val attendanceState: StateFlow<UiState<List<AttendanceRecord>>> = repository.observeAttendanceRecords(currentUserId)
-        .map<List<AttendanceRecord>, UiState<List<AttendanceRecord>>> { UiState.Success(it) }
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val root = firestoreError ?: error
-            Log.w(TAG, "Error observing attendance records", root)
-            emit(UiState.Error(root.message ?: "تعذر تحميل دفتر الغيابات"))
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = UiState.Loading
-        )
+    val attendanceState: StateFlow<UiState<List<AttendanceRecord>>> =
+        repository.observeAttendanceRecords(currentUserId).asEducationUiState("تعذر تحميل دفتر الغيابات")
 
     val paymentConfigState: StateFlow<UiState<PaymentConfig>> = repository.observePaymentConfig()
         .map<PaymentConfig, UiState<PaymentConfig>> { UiState.Success(it) }
@@ -299,6 +216,12 @@ class OstoraViewModel(
     init {
         viewModelScope.launch {
             repository.ensureProfileInitialized(defaultDisplayName)
+        }
+    }
+
+    fun refreshEducationRecords() {
+        viewModelScope.launch {
+            repository.refreshEducationRecords(currentUserId)
         }
     }
 
